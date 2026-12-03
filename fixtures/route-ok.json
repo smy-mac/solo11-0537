@@ -1,0 +1,83 @@
+{
+  "scene": "route-ok",
+  "mode": "route",
+  "initial": {
+    "clear": [
+      "E",
+      "F",
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "steps": [
+    {
+      "domain": "route",
+      "id": "e001",
+      "t": 1,
+      "action": "move_start",
+      "args": {
+        "target": "R"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e002",
+      "t": 1,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 4
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e003",
+      "t": 1,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 10
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e004",
+      "t": 1,
+      "action": "prove",
+      "args": {
+        "generation": 1,
+        "p": 10,
+        "witnesses": [
+          {
+            "evidence_id": "w004-left",
+            "source": "left",
+            "p": 10
+          },
+          {
+            "evidence_id": "w004-right",
+            "source": "right",
+            "p": 10
+          }
+        ],
+        "report": "e003"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "q-set",
+      "t": 2,
+      "action": "set",
+      "args": {
+        "name": "Q",
+        "instance_id": "Q1"
+      },
+      "want": true
+    }
+  ]
+}

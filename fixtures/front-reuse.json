@@ -1,0 +1,481 @@
+{
+  "scene": "front-reuse",
+  "mode": "joint",
+  "initial": {},
+  "steps": [
+    {
+      "domain": "circuit",
+      "id": "e001",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e002",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e003",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e004",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e005",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e006",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e007",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e008",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e009",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e010",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e011",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e012",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e013",
+      "t": 2,
+      "action": "set",
+      "args": {
+        "name": "P",
+        "instance_id": "P1"
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e014",
+      "t": 2,
+      "action": "register",
+      "args": {
+        "train_id": "T",
+        "axles": [
+          "a1",
+          "a2"
+        ]
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e015",
+      "t": 2,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "BEFORE-A",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w015-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e016",
+      "t": 2,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "BEFORE-A",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w016-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "one-ab",
+      "t": 2,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "A-B",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w017-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e018",
+      "t": 3,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "conflict-pair",
+      "t": 4,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e020",
+      "t": 4,
+      "action": "set",
+      "args": {
+        "name": "K",
+        "instance_id": "K1"
+      },
+      "want": "SET_BLOCKED"
+    },
+    {
+      "domain": "train",
+      "id": "e021",
+      "t": 4,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "B-C",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w021-detector",
+          "source": "detector"
+        }
+      },
+      "want": "AXLE_SEQUENCE"
+    },
+    {
+      "domain": "train",
+      "id": "e022",
+      "t": 5,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "A-B",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w022-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e023",
+      "t": 6,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "released-a",
+      "t": 7,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "k-set",
+      "t": 7,
+      "action": "set",
+      "args": {
+        "name": "K",
+        "instance_id": "K1"
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e026",
+      "t": 8,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "B-C",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w026-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e027",
+      "t": 8,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "B-C",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w027-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e028",
+      "t": 9,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "released-bs",
+      "t": 10,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "head-out",
+      "t": 11,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "C-OUT_C",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w030-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e031",
+      "t": 11,
+      "action": "tail",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "n": 2,
+        "axle": "a2",
+        "crossing_id": "head-out",
+        "witness": {
+          "evidence_id": "w031-observer",
+          "source": "observer"
+        }
+      },
+      "want": "TAIL_AXLES_MISSING"
+    },
+    {
+      "domain": "train",
+      "id": "last-out",
+      "t": 12,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "edge": "C-OUT_C",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w032-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e033",
+      "t": 13,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "clear-c",
+      "t": 14,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e035",
+      "t": 14,
+      "action": "tail",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "n": 2,
+        "axle": "a1",
+        "crossing_id": "last-out",
+        "witness": {
+          "evidence_id": "w035-observer",
+          "source": "observer"
+        }
+      },
+      "want": "TAIL_MISMATCH"
+    },
+    {
+      "domain": "train",
+      "id": "complete",
+      "t": 14,
+      "action": "tail",
+      "args": {
+        "train_id": "T",
+        "instance_id": "P1",
+        "n": 2,
+        "axle": "a2",
+        "crossing_id": "last-out",
+        "witness": {
+          "evidence_id": "w036-observer",
+          "source": "observer"
+        }
+      },
+      "want": true
+    }
+  ]
+}

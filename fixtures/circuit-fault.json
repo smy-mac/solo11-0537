@@ -1,0 +1,135 @@
+{
+  "scene": "circuit-fault",
+  "mode": "circuit",
+  "initial": {
+    "axes": {
+      "D": 1
+    }
+  },
+  "steps": [
+    {
+      "domain": "circuit",
+      "id": "conflict",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "occupied",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 6
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e003",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "gap",
+      "t": 4,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e005",
+      "t": 4,
+      "action": "fault",
+      "args": {
+        "track": "A",
+        "generation": 0,
+        "witness": {
+          "evidence_id": "w005-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "diagnostic",
+      "t": 5,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e007",
+      "t": 5,
+      "action": "requalify",
+      "args": {
+        "track": "A",
+        "generation": 0,
+        "fault_id": "e005",
+        "witness": {
+          "evidence_id": "w007-detector",
+          "source": "detector"
+        }
+      },
+      "want": "GENERATION"
+    },
+    {
+      "domain": "circuit",
+      "id": "e008",
+      "t": 5,
+      "action": "requalify",
+      "args": {
+        "track": "A",
+        "generation": 1,
+        "fault_id": "e005",
+        "witness": {
+          "evidence_id": "w008-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e009",
+      "t": 6,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e010",
+      "t": 7,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    }
+  ]
+}

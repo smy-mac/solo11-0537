@@ -1,0 +1,160 @@
+{
+  "scene": "cancel-control",
+  "mode": "joint",
+  "initial": {},
+  "steps": [
+    {
+      "domain": "circuit",
+      "id": "e001",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e002",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e003",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e004",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e005",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e006",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e007",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e008",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e009",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e010",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e011",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e012",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e013",
+      "t": 2,
+      "action": "set",
+      "args": {
+        "name": "P",
+        "instance_id": "P1"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "cancel",
+      "t": 2,
+      "action": "cancel",
+      "args": {
+        "instance_id": "P1"
+      },
+      "want": true
+    }
+  ]
+}

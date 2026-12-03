@@ -1,0 +1,165 @@
+{
+  "scene": "route-lost",
+  "mode": "route",
+  "initial": {
+    "clear": [
+      "E",
+      "F",
+      "A",
+      "B",
+      "C",
+      "D"
+    ]
+  },
+  "steps": [
+    {
+      "domain": "route",
+      "id": "e001",
+      "t": 1,
+      "action": "move_start",
+      "args": {
+        "target": "R"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e002",
+      "t": 1,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 4
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e003",
+      "t": 1,
+      "action": "indication_loss",
+      "args": {
+        "generation": 1,
+        "witness": {
+          "evidence_id": "w003-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e004",
+      "t": 1,
+      "action": "set",
+      "args": {
+        "name": "Q",
+        "instance_id": "Q1"
+      },
+      "want": "SET_BLOCKED"
+    },
+    {
+      "domain": "route",
+      "id": "e005",
+      "t": 1,
+      "action": "restore_proof",
+      "args": {
+        "generation": 1,
+        "p": 10,
+        "witnesses": [
+          {
+            "evidence_id": "w005-left",
+            "source": "left",
+            "p": 10
+          },
+          {
+            "evidence_id": "w005-right",
+            "source": "right",
+            "p": 10
+          }
+        ]
+      },
+      "want": "GENERATION"
+    },
+    {
+      "domain": "route",
+      "id": "e006",
+      "t": 1,
+      "action": "restore_proof",
+      "args": {
+        "generation": 2,
+        "p": 4,
+        "witnesses": [
+          {
+            "evidence_id": "w006-left",
+            "source": "left",
+            "p": 4
+          },
+          {
+            "evidence_id": "w006-right",
+            "source": "right",
+            "p": 4
+          }
+        ]
+      },
+      "want": "SWITCH_ENDPOINT"
+    },
+    {
+      "domain": "route",
+      "id": "e007",
+      "t": 1,
+      "action": "restore_proof",
+      "args": {
+        "generation": 2,
+        "p": 10,
+        "witnesses": [
+          {
+            "evidence_id": "w007-left",
+            "source": "left",
+            "p": 10
+          },
+          {
+            "evidence_id": "w007-right",
+            "source": "right",
+            "p": 0
+          }
+        ]
+      },
+      "want": "SWITCH_WITNESS_DIRECTION"
+    },
+    {
+      "domain": "route",
+      "id": "e008",
+      "t": 1,
+      "action": "restore_proof",
+      "args": {
+        "generation": 2,
+        "p": 10,
+        "witnesses": [
+          {
+            "evidence_id": "w008-left",
+            "source": "left",
+            "p": 10
+          },
+          {
+            "evidence_id": "w008-right",
+            "source": "right",
+            "p": 10
+          }
+        ]
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "q-set",
+      "t": 2,
+      "action": "set",
+      "args": {
+        "name": "Q",
+        "instance_id": "Q1"
+      },
+      "want": true
+    }
+  ]
+}

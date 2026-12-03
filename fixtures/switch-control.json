@@ -1,0 +1,206 @@
+{
+  "scene": "switch-control",
+  "mode": "joint",
+  "initial": {},
+  "steps": [
+    {
+      "domain": "circuit",
+      "id": "e001",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e002",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e003",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e004",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e005",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e006",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e007",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e008",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e009",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e010",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e011",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e012",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e013",
+      "t": 2,
+      "action": "move_start",
+      "args": {
+        "target": "R"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e014",
+      "t": 2,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 4
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e015",
+      "t": 2,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 10
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e016",
+      "t": 2,
+      "action": "prove",
+      "args": {
+        "generation": 1,
+        "p": 10,
+        "witnesses": [
+          {
+            "evidence_id": "w016-left",
+            "source": "left",
+            "p": 10
+          },
+          {
+            "evidence_id": "w016-right",
+            "source": "right",
+            "p": 10
+          }
+        ],
+        "report": "e015"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "q-set",
+      "t": 2,
+      "action": "set",
+      "args": {
+        "name": "Q",
+        "instance_id": "Q1"
+      },
+      "want": true
+    }
+  ]
+}

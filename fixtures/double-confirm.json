@@ -1,0 +1,388 @@
+{
+  "scene": "double-confirm",
+  "mode": "joint",
+  "initial": {},
+  "steps": [
+    {
+      "domain": "circuit",
+      "id": "e001",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e002",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e003",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e004",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e005",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e006",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e007",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e008",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "F",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e009",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e010",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "B",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e011",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "C",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e012",
+      "t": 1,
+      "action": "sample",
+      "args": {
+        "track": "D",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e013",
+      "t": 2,
+      "action": "set",
+      "args": {
+        "name": "P",
+        "instance_id": "P1"
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "approached",
+      "t": 3,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 6
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e015",
+      "t": 3,
+      "action": "cancel",
+      "args": {
+        "instance_id": "P1"
+      },
+      "want": "CANCEL_STATE"
+    },
+    {
+      "domain": "route",
+      "id": "cancel-request",
+      "t": 4,
+      "action": "request_cancel",
+      "args": {
+        "instance_id": "P1"
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e017",
+      "t": 5,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e018",
+      "t": 6,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e019",
+      "t": 8,
+      "action": "confirm_cancel",
+      "args": {
+        "instance_id": "P1",
+        "request_id": "cancel-request",
+        "role": "DESK",
+        "operator": "alice",
+        "witness": {
+          "evidence_id": "w019-alice",
+          "source": "alice"
+        }
+      },
+      "want": "CANCEL_WAIT"
+    },
+    {
+      "domain": "route",
+      "id": "first-desk",
+      "t": 9,
+      "action": "confirm_cancel",
+      "args": {
+        "instance_id": "P1",
+        "request_id": "cancel-request",
+        "role": "DESK",
+        "operator": "alice",
+        "witness": {
+          "evidence_id": "w020-alice",
+          "source": "alice"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e021",
+      "t": 9,
+      "action": "confirm_cancel",
+      "args": {
+        "instance_id": "P1",
+        "request_id": "cancel-request",
+        "role": "REVIEW",
+        "operator": "alice",
+        "witness": {
+          "evidence_id": "w021-alice",
+          "source": "alice"
+        }
+      },
+      "want": "OPERATOR_REUSED"
+    },
+    {
+      "domain": "circuit",
+      "id": "unknown-e",
+      "t": 10,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 3
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e023",
+      "t": 11,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "e024",
+      "t": 12,
+      "action": "sample",
+      "args": {
+        "track": "E",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "review",
+      "t": 12,
+      "action": "confirm_cancel",
+      "args": {
+        "instance_id": "P1",
+        "request_id": "cancel-request",
+        "role": "REVIEW",
+        "operator": "bob",
+        "witness": {
+          "evidence_id": "w025-bob",
+          "source": "bob"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "second-desk",
+      "t": 12,
+      "action": "confirm_cancel",
+      "args": {
+        "instance_id": "P1",
+        "request_id": "cancel-request",
+        "role": "DESK",
+        "operator": "alice",
+        "witness": {
+          "evidence_id": "w026-alice",
+          "source": "alice"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e027",
+      "t": 13,
+      "action": "move_start",
+      "args": {
+        "target": "R"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e028",
+      "t": 13,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 4
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e029",
+      "t": 13,
+      "action": "move_sample",
+      "args": {
+        "generation": 1,
+        "p": 10
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "e030",
+      "t": 13,
+      "action": "prove",
+      "args": {
+        "generation": 1,
+        "p": 10,
+        "witnesses": [
+          {
+            "evidence_id": "w030-left",
+            "source": "left",
+            "p": 10
+          },
+          {
+            "evidence_id": "w030-right",
+            "source": "right",
+            "p": 10
+          }
+        ],
+        "report": "e029"
+      },
+      "want": true
+    },
+    {
+      "domain": "route",
+      "id": "q-set",
+      "t": 13,
+      "action": "set",
+      "args": {
+        "name": "Q",
+        "instance_id": "Q1"
+      },
+      "want": true
+    }
+  ]
+}

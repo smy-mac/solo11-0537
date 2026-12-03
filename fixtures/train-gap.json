@@ -1,0 +1,229 @@
+{
+  "scene": "train-gap",
+  "mode": "train",
+  "initial": {
+    "binding": "P"
+  },
+  "steps": [
+    {
+      "domain": "train",
+      "id": "e001",
+      "t": 1,
+      "action": "register",
+      "args": {
+        "train_id": "T",
+        "axles": [
+          "a1",
+          "a2"
+        ]
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e002",
+      "t": 1,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "BEFORE-A",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w002-detector",
+          "source": "detector"
+        }
+      },
+      "want": "AXLE_SEQUENCE"
+    },
+    {
+      "domain": "train",
+      "id": "e003",
+      "t": 1,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "BEFORE-A",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w003-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e004",
+      "t": 1,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "BEFORE-A",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w004-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e005",
+      "t": 2,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "A-B",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w005-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e006",
+      "t": 2,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "A-B",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w006-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e007",
+      "t": 3,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "B-C",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w007-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e008",
+      "t": 3,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "B-C",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w008-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e009",
+      "t": 4,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "C-OUT_D",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w009-detector",
+          "source": "detector"
+        }
+      },
+      "want": "WRONG_EDGE"
+    },
+    {
+      "domain": "train",
+      "id": "e010",
+      "t": 4,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "C-OUT_C",
+        "axle": "a1",
+        "witness": {
+          "evidence_id": "w010-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "e011",
+      "t": 4,
+      "action": "tail",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "n": 2,
+        "axle": "a2",
+        "crossing_id": "e010",
+        "witness": {
+          "evidence_id": "w011-observer",
+          "source": "observer"
+        }
+      },
+      "want": "TAIL_AXLES_MISSING"
+    },
+    {
+      "domain": "train",
+      "id": "e012",
+      "t": 5,
+      "action": "cross",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "edge": "C-OUT_C",
+        "axle": "a2",
+        "witness": {
+          "evidence_id": "w012-detector",
+          "source": "detector"
+        }
+      },
+      "want": true
+    },
+    {
+      "domain": "train",
+      "id": "correct-tail",
+      "t": 5,
+      "action": "tail",
+      "args": {
+        "train_id": "T",
+        "instance_id": "fixture-route",
+        "n": 2,
+        "axle": "a2",
+        "crossing_id": "e012",
+        "witness": {
+          "evidence_id": "w013-observer",
+          "source": "observer"
+        }
+      },
+      "want": true
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "scene": "circuit-ok",
+  "mode": "circuit",
+  "initial": {},
+  "steps": [
+    {
+      "domain": "circuit",
+      "id": "e001",
+      "t": 0,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    },
+    {
+      "domain": "circuit",
+      "id": "clear",
+      "t": 2,
+      "action": "sample",
+      "args": {
+        "track": "A",
+        "x": 2
+      },
+      "want": true
+    }
+  ]
+}
