@@ -14,9 +14,18 @@ def locks(ctx, key):
     return {row['resource'] for row in ctx.rows('resource_locks', 'instance=?', (key,))}
 
 
+def acquired(ctx, key):
+    return {row['resource'] for row in ctx.rows('acquisitions', 'instance=?', (key,))}
+
+
+def take(ctx, key, resource):
+    ctx.add('resource_locks', resource=resource, instance=key)
+    ctx.add('acquisitions', instance=key, resource=resource, seq=ctx.seq, event=ctx.event or 'fixture-binding')
+
+
 def intact(ctx, route):
     released = {row['resource'] for row in ctx.rows('releases', 'instance=?', (route['id'],))}
-    return locks(ctx, route['id']) == set(resources(route['name'])) - released
+    return locks(ctx, route['id']) == acquired(ctx, route['id']) - released
 
 
 def transition(ctx, route, new, **fields):
@@ -67,7 +76,7 @@ def acquire(ctx, name, key):
     state = 'APPROACH_LOCKED' if approached else 'ARMED'
     ctx.add('route_instances', id=key, name=name, state=state, approached=int(approached), set_event=ctx.event or 'fixture-binding')
     for resource in resources(name):
-        ctx.add('resource_locks', resource=resource, instance=key)
+        take(ctx, key, resource)
     if ctx.seq is not None:
         ctx.add('route_transitions', instance=key, seq=ctx.seq, old=None, new=state, event=ctx.event)
     return state

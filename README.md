@@ -69,10 +69,19 @@ P 从 E 经 A、B、C，用 S 的 N 位。Q 从 F 经 D、B、C，用 S 的 R �
 | action | args | 生效及常见拒绝 |
 | --- | --- | --- |
 | `register` | `train_id,axles` | 前后顺序排列的 1–16 枚唯一轴，`TRAIN_REGISTERED`。`MANIFEST_SIZE`、`AXLE_DUPLICATE`、`TRAIN_USED`、`MANIFEST_LIMIT`、`ACTIVE_TRAIN_LIMIT`。 |
+| `follow` | `train_id,instance_id,ahead_id,axle,witness` | 联合场景同向跟行：核到前车实例的 A 段交还、A 当前 `CLEAR` 且未被占锁时，一次建立后车实例、占 A 锁并完成首轴过 `BEFORE-A`，`FOLLOW_RECORDED`。`FOLLOW_ROUTE`、`FOLLOW_STATE`、`FOLLOW_RELEASE`、`FOLLOW_CLEAR`、`FOLLOW_LOCKED`、`TRAIN_BINDING`、`INSTANCE_USED`。 |
 | `cross` | `train_id,instance_id,edge,axle,witness` | 当前轴位正确且序号等于该边界前缀加一时 `AXLE_CROSSED`。首轴绑定实例。`WRONG_EDGE`、`ENTRY_BLOCKED`、`TRAIN_BINDING`、`AXLE_SEQUENCE`、`CROSS_STATE`、`EVIDENCE_USED`。 |
 | `tail` | `train_id,instance_id,n,axle,crossing_id,witness` | 全轴出界且尾车、总轴数、尾轴、末次出口事件及独立来源匹配时 `TAIL_RECORDED`。`TAIL_AXLES_MISSING`、`TAIL_MISMATCH`、`WITNESS_SOURCE`、`TAIL_ALREADY_RECORDED`。 |
 
 边界名由起点和终点连成，例如 `BEFORE-A`、`A-B`、`C-OUT_C`、`D-OUT_D`。每场最多登记 32 份编组，同时活动最多三列，每个身份只走一趟。前缀按边界逐一计轴，上游前缀不得小于下游。`n` 等于起点、沿途各段与本站外的轴数之和。非末段要求出段前缀等于 `n`、本段账面零轴及 `CLEAR` 才可释放，从当前持锁的第一段起逐段检查。末段还要求有效尾证，此时产生终结证明、进路 `COMPLETE` 与列车 `CLEARED`。关闭重开会保留故障、窗口、锁、轴位和确认。
+
+## 同向跟行
+
+联合场景中，前车的 P 尚未办结时后车可同向跟行。后车编组先以 `register` 登记，`follow` 报送指明前车实例 `ahead_id`：核不到前车的 A 段交还记录、A 当前非 `CLEAR` 或 A 已被其他实例占锁时整笔拒绝，后车保持未绑定、首轴仍在 `BEFORE`；通过则一次建立后车 P 实例（记 `ahead` 指向前车）、占 A 锁并完成首轴过 `BEFORE-A`。同名进路的非跟行实例仍全场唯一，普通 `route set` 继续按整条进路办理。
+
+跟行实例逐段取得保护而不是一次占满全程。入 A 时若 B 已有前车交还、当前 `CLEAR`、S 有当前 N 位证明且 B、S 均未被占锁，B 与 S 随 A 一并锁给后车：训练台选择提前保障后车续行，此后道岔转换会被 `SWITCH_LOCKED` 拒绝，不再保留转换机会。条件不齐时 B、S 留到首次 `A-B` 过界的同一笔办理中核验同样条件后取得；首次 `B-C` 过界同样核验前车 C 段交还、C 当前 `CLEAR` 且未占锁后取得 C（`FOLLOW_SWITCH` 表示 S 无当前 N 位证明）。后续轴只凭本车已持有的保护过界，仍逐轴核对本车边界前缀与起点，本车轴进入造成的占用不妨碍本车下一轴。跟行实例被冻结时停办过界，须复检失信设备并显式 `resume` 后才能以新请求继续。
+
+每个实例的路段分三种状态，`route show` 分列：`pending`（尚未取得）、`locks`（当前持有）、`released`（已交还），另有 `acquired` 为已取得全集。逐段交还、尾证与终结规则与普通实例相同，前后车各自的尾证和终结证据互相独立。
 
 ## 后续边界
 

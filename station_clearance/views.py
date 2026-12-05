@@ -1,6 +1,6 @@
 from . import circuit, route, train
 from .coordination import segment
-from .model import PATHS
+from .model import PATHS, resources
 from .store import dump, load
 
 
@@ -39,6 +39,8 @@ def present(ctx, domain):
     for row in ctx.rows('route_instances'):
         key = row['id']
         held = route.locks(ctx, key)
+        got = route.acquired(ctx, key)
+        released = {item['resource'] for item in ctx.rows('releases', 'instance=?', (key,))}
         request = ctx.one('cancel_requests', 'instance=?', (key,))
         confirmations = ctx.rows('confirmations', 'request=?', (request['id'],)) if request else []
         valid = []
@@ -64,12 +66,14 @@ def present(ctx, domain):
                     ('CLEAR_MISSING', not first['circuit_clear']), ('AXLES_MISSING', not first['axles_complete']),
                     ('TAIL_MISSING', first['tail_correct'] is False)) if missing]
         instances[key] = dict(row, blockers=blockers, freeze_history=load(row['blockers']), locks=sorted(held),
+                              acquired=sorted(got), released=sorted(released),
+                              pending=sorted(set(resources(row['name'])) - got),
                               segments=sections, request=request, confirmations=confirmations,
                               valid_confirmations=valid)
     return dict(switch=ctx.one('switches'), switch_traversals=ctx.rows('switch_traversals'),
                 switch_proofs=ctx.rows('switch_proofs'), fixture_boundaries=ctx.rows('fixture_boundaries'), instances=instances,
                 candidates={name: route.set_blockers(ctx, name) for name in PATHS},
-                locks=ctx.rows('resource_locks'), releases=ctx.rows('releases'),
+                locks=ctx.rows('resource_locks'), acquisitions=ctx.rows('acquisitions'), releases=ctx.rows('releases'),
                 transitions=ctx.rows('route_transitions'), terminations=ctx.rows('terminations'))
 
 

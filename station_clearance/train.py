@@ -1,6 +1,6 @@
-from .circuit import invalidate
-from .model import PATHS, edges, ident, integer, require
-from .route import instance, locks, transition
+from .circuit import invalidate, status
+from .model import PATHS, edges, ident, integer, require, resources
+from .route import instance, locks, switch_matches, take, transition
 from .store import dump
 
 
@@ -65,6 +65,56 @@ def conservation(ctx, route, train):
                 for point, left, right in zip(('BEFORE', *path, outlet), sequence, sequence[1:])))
 
 
+def follow_lock_ready(ctx, ahead, track):
+    return (ctx.one('releases', 'instance=? AND resource=?', (ahead['id'], track)) is not None
+            and status(ctx, track)['state'] == 'CLEAR'
+            and ctx.one('resource_locks', 'resource=?', (track,)) is None)
+
+
+def check_follow_lock(ctx, ahead, track):
+    require(ctx.one('releases', 'instance=? AND resource=?', (ahead['id'], track)) is not None,
+            'FOLLOW_RELEASE', [track, ahead['id']])
+    require(status(ctx, track)['state'] == 'CLEAR', 'FOLLOW_CLEAR', track)
+    require(ctx.one('resource_locks', 'resource=?', (track,)) is None, 'FOLLOW_LOCKED', track)
+
+
+def follow(ctx, train_id, instance_id, ahead_id, axle, witness):
+    require(ctx.mode == 'joint', 'SCENE_MODE')
+    train = manifest(ctx, train_id)
+    ident(instance_id)
+    ahead = instance(ctx, ahead_id)
+    require(ahead['name'] == 'P', 'FOLLOW_ROUTE', ahead['name'])
+    require(ahead['state'] == 'IN_USE' and ahead['train'] is not None, 'FOLLOW_STATE', ahead['state'])
+    require(train['state'] == 'REGISTERED' and train['instance'] is None, 'TRAIN_BINDING', train_id)
+    require(not ctx.one('route_instances', 'id=?', (instance_id,)), 'INSTANCE_USED', instance_id)
+    check_follow_lock(ctx, ahead, 'A')
+    ctx.add('route_instances', id=instance_id, name='P', state='IN_USE', approached=1,
+            train=train_id, ahead=ahead['id'], set_event=ctx.event)
+    take(ctx, instance_id, 'A')
+    if (follow_lock_ready(ctx, ahead, 'B') and ctx.one('resource_locks', 'resource=?', ('S',)) is None
+            and switch_matches(ctx, PATHS['P'][2])):
+        # The bench secures the continuation early: B and S already qualify, so they are
+        # locked for the follower now and the switch cannot be converted underneath it.
+        take(ctx, instance_id, 'B')
+        take(ctx, instance_id, 'S')
+    ctx.add('route_transitions', instance=instance_id, seq=ctx.seq, old=None, new='IN_USE', event=ctx.event)
+    ctx.update('manifests', 'id=?', (train_id,), state='IN_USE', instance=instance_id)
+    cross(ctx, train_id, instance_id, edge_id('BEFORE', 'A'), axle, witness)
+    return 'FOLLOW_RECORDED'
+
+
+def protect(ctx, route, destination):
+    if destination not in resources(route['name']) or destination in locks(ctx, route['id']):
+        return
+    ahead = instance(ctx, route['ahead'])
+    check_follow_lock(ctx, ahead, destination)
+    take(ctx, route['id'], destination)
+    if destination == 'B' and 'S' not in locks(ctx, route['id']):
+        require(ctx.one('resource_locks', 'resource=?', ('S',)) is None, 'FOLLOW_LOCKED', 'S')
+        require(switch_matches(ctx, PATHS[route['name']][2]), 'FOLLOW_SWITCH')
+        take(ctx, route['id'], 'S')
+
+
 def cross(ctx, train_id, instance_id, edge, axle, witness):
     train = manifest(ctx, train_id)
     route = instance(ctx, instance_id)
@@ -78,11 +128,16 @@ def cross(ctx, train_id, instance_id, edge, axle, witness):
         require(intact_entry(ctx, route), 'LOCK_LEDGER')
     else:
         require(train['instance'] == route['id'] and route['train'] == train_id, 'TRAIN_BINDING')
-        require(route['state'] in ('IN_USE', 'FROZEN'), 'CROSS_STATE')
+        # A follower assembles protection section by section from current evidence, so a
+        # freeze stops it until explicit resume; through-routed trains keep the old rule.
+        states = ('IN_USE',) if route['ahead'] is not None else ('IN_USE', 'FROZEN')
+        require(route['state'] in states, 'CROSS_STATE')
     position = ctx.one('axle_positions', 'train=? AND axle=?', (train_id, axle))
     ordinal = prefix(ctx, route['id'], edge) + 1
     require(position and position['ordinal'] == ordinal and position['position'] == origin,
             'AXLE_SEQUENCE', dict(expected_ordinal=ordinal, expected_origin=origin))
+    if route['ahead'] is not None:
+        protect(ctx, route, destination)
     key, source = ctx.witness(witness)
     if train['instance'] is None:
         transition(ctx, route, 'IN_USE', train=train_id)
@@ -98,7 +153,6 @@ def cross(ctx, train_id, instance_id, edge, axle, witness):
 
 
 def intact_entry(ctx, route):
-    from .model import resources
     return locks(ctx, route['id']) == set(resources(route['name']))
 
 
@@ -123,4 +177,4 @@ def tail(ctx, train_id, instance_id, n, axle, crossing_id, witness):
     return 'TAIL_RECORDED'
 
 
-ACTIONS = {f.__name__: f for f in (register, cross, tail)}
+ACTIONS = {f.__name__: f for f in (register, follow, cross, tail)}

@@ -32,12 +32,48 @@ def connect(path, readonly=False):
     return db
 
 
+SCHEMA_VERSION = 2
+
+
 def initialize(db):
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    require(version in (0, 1), 'SCHEMA_VERSION', version)
+    require(version in (0, 1, SCHEMA_VERSION), 'SCHEMA_VERSION', version)
     if version == 0:
         sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
-        db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=1; COMMIT;')
+        db.executescript(f'BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version={SCHEMA_VERSION}; COMMIT;')
+    elif version < SCHEMA_VERSION:
+        migrate(db)
+        db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
+
+
+def migrate(db):
+    # Additive upgrade for databases written before same-direction following existed.
+    columns = {row[1] for row in db.execute('PRAGMA table_info(route_instances)')}
+    if 'ahead' not in columns:
+        db.execute('ALTER TABLE route_instances ADD COLUMN ahead TEXT')
+    db.execute('''CREATE TABLE IF NOT EXISTS acquisitions(scene TEXT, instance TEXT NOT NULL,
+        resource TEXT NOT NULL, seq INTEGER, event TEXT NOT NULL, PRIMARY KEY(scene,instance,resource),
+        FOREIGN KEY(scene,instance) REFERENCES route_instances(scene,id))''')
+    # Locks held and releases recorded before the upgrade were all acquired at set time;
+    # rebuild each instance's acquisitions in the order its set event would have made them.
+    from .model import resources
+    instances = db.execute('''SELECT i.scene,i.id,i.name,i.set_event,e.seq FROM route_instances i
+        LEFT JOIN events e ON e.scene=i.scene AND e.id=i.set_event
+        ORDER BY i.scene,e.seq IS NOT NULL,e.seq,i.rowid''')
+    for scene, key, name, set_event, seq in instances:
+        held = {row[0] for row in db.execute('SELECT resource FROM resource_locks WHERE scene=? AND instance=?',
+                                             (scene, key))}
+        released = {row[0] for row in db.execute('SELECT resource FROM releases WHERE scene=? AND instance=?',
+                                                 (scene, key))}
+        for resource in resources(name):
+            if resource in held | released:
+                db.execute('INSERT OR IGNORE INTO acquisitions(scene,instance,resource,seq,event) VALUES (?,?,?,?,?)',
+                           (scene, key, resource, seq, set_event))
+    index = db.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='live_name'").fetchone()
+    if index and 'ahead' not in (index[0] or ''):
+        db.execute('DROP INDEX live_name')
+        db.execute("""CREATE UNIQUE INDEX live_name ON route_instances(scene,name)
+            WHERE state NOT IN ('COMPLETE','CANCELLED') AND ahead IS NULL""")
 
 
 class Scene:

@@ -334,3 +334,230 @@ class StationTests(unittest.TestCase):
         self.assertEqual(proof['crossing_evidence'], ['fixed-1'])
         self.assertEqual(proof['fixture_source'], 'fixture-lab')
         self.assertTrue(audit(self.db, scene)['ok'])
+
+    def follow_scene(self, scene):
+        create(self.db, scene)
+        for t in (0, 1):
+            for track in 'EFABCD':
+                self.event(scene, 'circuit', f'clear-{t}-{track}', t, 'sample', track=track, x=2)
+        self.event(scene, 'route', 'set-p', 2, 'set', name='P', instance_id='P1')
+        self.event(scene, 'train', 'reg-t1', 2, 'register', train_id='T1', axles=['a1', 'a2'])
+
+    @staticmethod
+    def sensor(key, source='detector'):
+        return dict(evidence_id=key, source=source)
+
+    def test_follow_entry_section_by_section(self):
+        scene = 'follow-main'
+        self.follow_scene(scene)
+        for i, (edge, axle) in enumerate((('BEFORE-A', 'a1'), ('BEFORE-A', 'a2'),
+                                          ('A-B', 'a1'), ('A-B', 'a2')), 1):
+            self.event(scene, 'train', f't1-run-{i}', 2, 'cross', train_id='T1', instance_id='P1',
+                       edge=edge, axle=axle, witness=self.sensor(f'w-t1-run-{i}'))
+        self.event(scene, 'train', 'reg-t2', 2, 'register', train_id='T2', axles=['b1', 'b2'])
+        # The front has not released A yet: the whole follow report is rejected.
+        early = self.event(scene, 'train', 'follow-early', 2, 'follow', train_id='T2', instance_id='P2',
+                           ahead_id='P1', axle='b1', witness=self.sensor('w-follow-early'))
+        self.assertEqual(early['code'], 'FOLLOW_RELEASE')
+        self.event(scene, 'circuit', 'clear-3-A', 3, 'sample', track='A', x=2)
+        released = self.event(scene, 'circuit', 'clear-4-A', 4, 'sample', track='A', x=2)
+        self.assertEqual(released['locks'], dict(B='P1', C='P1', S='P1'))
+        # A is CLEAR but locked by another instance: rejected as well, rear stays unbound.
+        self.event(scene, 'route', 'set-k', 4, 'set', name='K', instance_id='K1')
+        locked = self.event(scene, 'train', 'follow-locked', 4, 'follow', train_id='T2', instance_id='P2',
+                            ahead_id='P1', axle='b1', witness=self.sensor('w-follow-locked'))
+        self.assertEqual(locked['code'], 'FOLLOW_LOCKED')
+        waiting = show(self.db, 'train', scene)['trains']['T2']
+        self.assertIsNone(waiting['instance'])
+        self.assertEqual(waiting['counts'], {'BEFORE': 2})
+        self.event(scene, 'route', 'cancel-k', 4, 'cancel', instance_id='K1')
+        # One report: instance created, A locked, first axle across BEFORE-A.
+        followed = self.event(scene, 'train', 'follow', 5, 'follow', train_id='T2', instance_id='P2',
+                              ahead_id='P1', axle='b1', witness=self.sensor('w-follow'))
+        self.assertEqual(followed['code'], 'FOLLOW_RECORDED')
+        self.assertEqual(followed['locks'], dict(A='P2', B='P1', C='P1', S='P1'))
+        self.assertEqual(followed['positions']['T2'], {'A': 1, 'BEFORE': 1})
+        self.assertEqual(followed['prefixes']['P2']['BEFORE-A'], 1)
+        follower = show(self.db, 'route', scene)['instances']['P2']
+        self.assertEqual(follower['ahead'], 'P1')
+        self.assertEqual(follower['locks'], ['A'])
+        self.assertEqual(follower['pending'], ['B', 'C', 'S'])
+        self.assertEqual(follower['released'], [])
+        entered_version = followed['version']
+        # The rear's second axle enters A on the held lock.
+        entered_a = self.event(scene, 'train', 't2-in-2', 5, 'cross', train_id='T2', instance_id='P2',
+                               edge='BEFORE-A', axle='b2', witness=self.sensor('w-t2-in-2'))
+        self.assertEqual(entered_a['positions']['T2'], {'A': 2})
+        # Crossing A-B before the front releases B: axle and prefix stay put.
+        blocked = self.event(scene, 'train', 't2-ab-early', 5, 'cross', train_id='T2', instance_id='P2',
+                             edge='A-B', axle='b1', witness=self.sensor('w-t2-ab-early'))
+        self.assertEqual(blocked['code'], 'FOLLOW_RELEASE')
+        waiting = show(self.db, 'train', scene)['trains']['T2']
+        self.assertEqual(waiting['prefixes']['A-B'], 0)
+        self.assertEqual(waiting['counts'], {'A': 2})
+        # The front actually moves into C; a clear pair on B releases B and S.
+        for i, axle in enumerate(('a1', 'a2'), 1):
+            self.event(scene, 'train', f't1-bc-{i}', 6, 'cross', train_id='T1', instance_id='P1',
+                       edge='B-C', axle=axle, witness=self.sensor(f'w-t1-bc-{i}'))
+        self.event(scene, 'circuit', 'clear-7-B', 7, 'sample', track='B', x=2)
+        released_b = self.event(scene, 'circuit', 'clear-8-B', 8, 'sample', track='B', x=2)
+        self.assertEqual(released_b['locks'], dict(A='P2', C='P1'))
+        # The rear's first axle takes B and S inside the same crossing.
+        entered = self.event(scene, 'train', 't2-ab-1', 8, 'cross', train_id='T2', instance_id='P2',
+                             edge='A-B', axle='b1', witness=self.sensor('w-t2-ab-1'))
+        self.assertEqual(entered['locks'], dict(A='P2', B='P2', C='P1', S='P2'))
+        # Reporting towards C still waits for the front to clear out.
+        blocked_c = self.event(scene, 'train', 't2-bc-early', 8, 'cross', train_id='T2', instance_id='P2',
+                               edge='B-C', axle='b1', witness=self.sensor('w-t2-bc-early'))
+        self.assertEqual(blocked_c['code'], 'FOLLOW_RELEASE')
+        # Contemporary distrust on B freezes the rear, which keeps B and S; the front keeps C.
+        fault = self.event(scene, 'circuit', 'fault-b', 9, 'fault', track='B', generation=0,
+                           witness=self.sensor('w-fault-b', 'observer'))
+        self.assertEqual(fault['routes']['P1'], 'IN_USE')
+        self.assertEqual(fault['routes']['P2'], 'FROZEN')
+        self.assertEqual(fault['locks'], dict(A='P2', B='P2', C='P1', S='P2'))
+        # The second axle's A-B is refused while frozen and the prefix does not advance.
+        frozen = self.event(scene, 'train', 't2-ab-frozen', 9, 'cross', train_id='T2', instance_id='P2',
+                            edge='A-B', axle='b2', witness=self.sensor('w-t2-ab-frozen'))
+        self.assertEqual(frozen['code'], 'CROSS_STATE')
+        waiting = show(self.db, 'train', scene)['trains']['T2']
+        self.assertEqual(waiting['prefixes']['A-B'], 1)
+        self.assertEqual(waiting['counts'], {'A': 1, 'B': 1})
+        # Requalify B and explicitly resume; the axle then crosses with a new request, and
+        # the occupancy left by the first axle does not block it.
+        self.event(scene, 'circuit', 'repair-b', 10, 'requalify', track='B', generation=1,
+                   fault_id='fault-b', witness=self.sensor('w-repair-b', 'observer'))
+        resumed = self.event(scene, 'route', 'resume-p2', 10, 'resume', instance_id='P2')
+        self.assertEqual(resumed['routes']['P2'], 'IN_USE')
+        second = self.event(scene, 'train', 't2-ab-2', 10, 'cross', train_id='T2', instance_id='P2',
+                            edge='A-B', axle='b2', witness=self.sensor('w-t2-ab-2'))
+        self.assertTrue(second['ok'], second)
+        self.assertEqual(second['positions']['T2'], {'B': 2})
+        self.event(scene, 'circuit', 'clear-11-A', 11, 'sample', track='A', x=2)
+        released_a = self.event(scene, 'circuit', 'clear-12-A', 12, 'sample', track='A', x=2)
+        self.assertEqual(released_a['locks'], dict(B='P2', C='P1', S='P2'))
+        # The front's own tail settles only its own remaining locks.
+        for i, axle in enumerate(('a1', 'a2'), 1):
+            self.event(scene, 'train', f't1-out-{i}', 12, 'cross', train_id='T1', instance_id='P1',
+                       edge='C-OUT_C', axle=axle, witness=self.sensor(f'w-t1-out-{i}'))
+        self.event(scene, 'circuit', 'clear-13-C', 13, 'sample', track='C', x=2)
+        self.event(scene, 'circuit', 'clear-14-C', 14, 'sample', track='C', x=2)
+        tail_t1 = self.event(scene, 'train', 't1-tail', 14, 'tail', train_id='T1', instance_id='P1',
+                             n=2, axle='a2', crossing_id='t1-out-2', witness=self.sensor('w-t1-tail', 'observer'))
+        self.assertEqual(tail_t1['routes']['P1'], 'COMPLETE')
+        self.assertEqual(tail_t1['routes']['P2'], 'IN_USE')
+        self.assertEqual(tail_t1['locks'], dict(B='P2', S='P2'))
+        # The rear takes C at its first B-C crossing, then releases B and S behind itself.
+        entered_c = self.event(scene, 'train', 't2-bc-1', 14, 'cross', train_id='T2', instance_id='P2',
+                               edge='B-C', axle='b1', witness=self.sensor('w-t2-bc-1'))
+        self.assertEqual(entered_c['locks'], dict(B='P2', C='P2', S='P2'))
+        self.event(scene, 'train', 't2-bc-2', 14, 'cross', train_id='T2', instance_id='P2',
+                   edge='B-C', axle='b2', witness=self.sensor('w-t2-bc-2'))
+        self.event(scene, 'circuit', 'clear-15-B', 15, 'sample', track='B', x=2)
+        released_bs = self.event(scene, 'circuit', 'clear-16-B', 16, 'sample', track='B', x=2)
+        self.assertEqual(released_bs['locks'], dict(C='P2'))
+        # All axles out is not enough: termination waits for the train's own tail proof.
+        for i, axle in enumerate(('b1', 'b2'), 1):
+            self.event(scene, 'train', f't2-out-{i}', 16, 'cross', train_id='T2', instance_id='P2',
+                       edge='C-OUT_C', axle=axle, witness=self.sensor(f'w-t2-out-{i}'))
+        self.event(scene, 'circuit', 'clear-17-C', 17, 'sample', track='C', x=2)
+        holding = self.event(scene, 'circuit', 'clear-18-C', 18, 'sample', track='C', x=2)
+        self.assertEqual(holding['locks'], dict(C='P2'))
+        view = show(self.db, 'train', scene)['trains']['T2']
+        self.assertEqual(view['counts'], {'OUT_C': 2})
+        self.assertEqual(view['blockers'], ['TAIL_MISSING'])
+        done = self.event(scene, 'train', 't2-tail', 18, 'tail', train_id='T2', instance_id='P2',
+                          n=2, axle='b2', crossing_id='t2-out-2', witness=self.sensor('w-t2-tail', 'observer'))
+        self.assertEqual(done['locks'], {})
+        # Both trains cleared; axle order, lock ownership and terminations check out.
+        trains = show(self.db, 'train', scene)['trains']
+        self.assertEqual((trains['T1']['state'], trains['T2']['state']), ('CLEARED', 'CLEARED'))
+        crossings = Scene(self.db, scene).rows('boundary_crossings')
+        self.assertEqual([row['id'] for row in crossings if row['instance'] == 'P1'],
+                         ['t1-run-1', 't1-run-2', 't1-run-3', 't1-run-4',
+                          't1-bc-1', 't1-bc-2', 't1-out-1', 't1-out-2'])
+        self.assertEqual([row['id'] for row in crossings if row['instance'] == 'P2'],
+                         ['follow', 't2-in-2', 't2-ab-1', 't2-ab-2', 't2-bc-1', 't2-bc-2', 't2-out-1', 't2-out-2'])
+        ends = {row['instance']: row for row in Scene(self.db, scene).rows('terminations')}
+        self.assertEqual(ends['K1']['kind'], 'CANCELLED')
+        self.assertEqual({key for key, row in ends.items() if row['kind'] == 'COMPLETE'}, {'P1', 'P2'})
+        self.assertEqual(load(ends['P1']['proof'])['crossings'][-1], 't1-out-2')
+        self.assertEqual(load(ends['P2']['proof'])['crossings'][-1], 't2-out-2')
+        self.assertEqual(load(ends['P2']['proof'])['tail_event'], 't2-tail')
+        # Ordinary whole-route setting is unaffected.
+        self.event(scene, 'route', 'set-p3', 19, 'set', name='P', instance_id='P3')
+        gone = self.event(scene, 'route', 'cancel-p3', 19, 'cancel', instance_id='P3')
+        self.assertEqual(gone['locks'], {})
+        # Historical replay shows the follower right after entry: only A acquired.
+        past = show(self.db, 'route', scene, entered_version)['instances']['P2']
+        self.assertEqual((past['locks'], past['pending'], past['released']), (['A'], ['B', 'C', 'S'], []))
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_follow_entry_secures_continuation(self):
+        scene = 'follow-eager'
+        self.follow_scene(scene)
+        for i, (edge, axle) in enumerate((('BEFORE-A', 'a1'), ('BEFORE-A', 'a2'), ('A-B', 'a1'),
+                                          ('A-B', 'a2'), ('B-C', 'a1'), ('B-C', 'a2')), 1):
+            self.event(scene, 'train', f't1-run-{i}', 2, 'cross', train_id='T1', instance_id='P1',
+                       edge=edge, axle=axle, witness=self.sensor(f'w-t1-run-{i}'))
+        self.event(scene, 'circuit', 'clear-3-A', 3, 'sample', track='A', x=2)
+        self.event(scene, 'circuit', 'clear-4-A', 4, 'sample', track='A', x=2)
+        self.event(scene, 'circuit', 'clear-4-B', 4, 'sample', track='B', x=2)
+        released = self.event(scene, 'circuit', 'clear-5-B', 5, 'sample', track='B', x=2)
+        self.assertEqual(released['locks'], dict(C='P1'))
+        self.assertEqual(show(self.db, 'route', scene)['switch']['state'], 'PROVEN_N')
+        self.event(scene, 'train', 'reg-t2', 5, 'register', train_id='T2', axles=['b1', 'b2'])
+        # Front in C, A and B released with clear pairs, S proven N: the follow report
+        # locks A and also takes B together with S for the rear train at once.
+        followed = self.event(scene, 'train', 'follow', 5, 'follow', train_id='T2', instance_id='P2',
+                              ahead_id='P1', axle='b1', witness=self.sensor('w-follow'))
+        self.assertEqual(followed['code'], 'FOLLOW_RECORDED')
+        self.assertEqual(followed['locks'], dict(A='P2', B='P2', C='P1', S='P2'))
+        follower = show(self.db, 'route', scene)['instances']['P2']
+        self.assertEqual(follower['locks'], ['A', 'B', 'S'])
+        self.assertEqual(follower['pending'], ['C'])
+        got = {row['resource']: row['event']
+               for row in Scene(self.db, scene).rows('acquisitions', 'instance=?', ('P2',))}
+        self.assertEqual(got, {'A': 'follow', 'B': 'follow', 'S': 'follow'})
+        # A normal switch move towards R is refused: the continuation is already secured.
+        refused = self.event(scene, 'route', 'move-r', 5, 'move_start', target='R')
+        self.assertEqual(refused['code'], 'SWITCH_LOCKED')
+        kept = show(self.db, 'route', scene)
+        self.assertEqual(kept['switch']['state'], 'PROVEN_N')
+        self.assertEqual(kept['instances']['P2']['locks'], ['A', 'B', 'S'])
+        # The rear advances on the protection it already holds.
+        self.event(scene, 'train', 't2-in-2', 6, 'cross', train_id='T2', instance_id='P2',
+                   edge='BEFORE-A', axle='b2', witness=self.sensor('w-t2-in-2'))
+        for i, axle in enumerate(('b1', 'b2'), 1):
+            crossed = self.event(scene, 'train', f't2-ab-{i}', 6, 'cross', train_id='T2', instance_id='P2',
+                                 edge='A-B', axle=axle, witness=self.sensor(f'w-t2-ab-{i}'))
+            self.assertTrue(crossed['ok'], crossed)
+        self.event(scene, 'circuit', 'clear-7-A', 7, 'sample', track='A', x=2)
+        released_a = self.event(scene, 'circuit', 'clear-8-A', 8, 'sample', track='A', x=2)
+        self.assertEqual(released_a['locks'], dict(B='P2', C='P1', S='P2'))
+        for i, axle in enumerate(('a1', 'a2'), 1):
+            self.event(scene, 'train', f't1-out-{i}', 8, 'cross', train_id='T1', instance_id='P1',
+                       edge='C-OUT_C', axle=axle, witness=self.sensor(f'w-t1-out-{i}'))
+        self.event(scene, 'circuit', 'clear-9-C', 9, 'sample', track='C', x=2)
+        self.event(scene, 'circuit', 'clear-10-C', 10, 'sample', track='C', x=2)
+        tail_t1 = self.event(scene, 'train', 't1-tail', 10, 'tail', train_id='T1', instance_id='P1',
+                             n=2, axle='a2', crossing_id='t1-out-2', witness=self.sensor('w-t1-tail', 'observer'))
+        self.assertEqual(tail_t1['locks'], dict(B='P2', S='P2'))
+        entered_c = self.event(scene, 'train', 't2-bc-1', 10, 'cross', train_id='T2', instance_id='P2',
+                               edge='B-C', axle='b1', witness=self.sensor('w-t2-bc-1'))
+        self.assertEqual(entered_c['locks'], dict(B='P2', C='P2', S='P2'))
+        self.event(scene, 'train', 't2-bc-2', 10, 'cross', train_id='T2', instance_id='P2',
+                   edge='B-C', axle='b2', witness=self.sensor('w-t2-bc-2'))
+        self.event(scene, 'circuit', 'clear-11-B', 11, 'sample', track='B', x=2)
+        self.event(scene, 'circuit', 'clear-12-B', 12, 'sample', track='B', x=2)
+        for i, axle in enumerate(('b1', 'b2'), 1):
+            self.event(scene, 'train', f't2-out-{i}', 12, 'cross', train_id='T2', instance_id='P2',
+                       edge='C-OUT_C', axle=axle, witness=self.sensor(f'w-t2-out-{i}'))
+        self.event(scene, 'circuit', 'clear-13-C', 13, 'sample', track='C', x=2)
+        self.event(scene, 'circuit', 'clear-14-C', 14, 'sample', track='C', x=2)
+        done = self.event(scene, 'train', 't2-tail', 14, 'tail', train_id='T2', instance_id='P2',
+                          n=2, axle='b2', crossing_id='t2-out-2', witness=self.sensor('w-t2-tail', 'observer'))
+        self.assertEqual(done['locks'], {})
+        trains = show(self.db, 'train', scene)['trains']
+        self.assertEqual((trains['T1']['state'], trains['T2']['state']), ('CLEARED', 'CLEARED'))
+        self.assertTrue(audit(self.db, scene)['ok'])
