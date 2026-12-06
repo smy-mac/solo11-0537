@@ -34,10 +34,20 @@ def connect(path, readonly=False):
 
 def initialize(db):
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    require(version in (0, 1), 'SCHEMA_VERSION', version)
+    require(version in (0, 1, 2), 'SCHEMA_VERSION', version)
     if version == 0:
         sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
-        db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=1; COMMIT;')
+        db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=2; COMMIT;')
+    elif version == 1:
+        db.execute('BEGIN IMMEDIATE')
+        db.execute('ALTER TABLE circuits ADD COLUMN clear_epoch INTEGER NOT NULL DEFAULT 0')
+        db.execute('ALTER TABLE cancel_requests ADD COLUMN scoped INTEGER NOT NULL DEFAULT 0')
+        db.execute('''CREATE TABLE IF NOT EXISTS scope_confirmations(scene TEXT, id TEXT, request TEXT NOT NULL,
+            role TEXT NOT NULL, operator TEXT NOT NULL, witness TEXT NOT NULL, units TEXT NOT NULL,
+            tokens TEXT NOT NULL, PRIMARY KEY(scene,id),
+            FOREIGN KEY(scene,request) REFERENCES cancel_requests(scene,id))''')
+        db.execute('PRAGMA user_version=2')
+        db.commit()
 
 
 class Scene:

@@ -294,6 +294,273 @@ class StationTests(unittest.TestCase):
         self.assertEqual(second['locks'], {})
         self.assertTrue(audit(self.db, scene)['ok'])
 
+    def _witness(self, key, source='observer'):
+        return dict(evidence_id=key, source=source)
+
+    def _scoped_pending(self, scene, tracks=('E', 'A', 'B', 'C')):
+        # Joint ledger: two clear readings (x=2) per track at seconds 0 and 1, P set at 2,
+        # scoped cancellation requested at 3. Every unit holds a generation-0 clear pair.
+        for t in (0, 1):
+            for track in tracks:
+                self.assertTrue(self.event(scene, 'circuit', f's-{t}-{track}', t, 'sample',
+                                           track=track, x=2)['ok'])
+        armed = self.event(scene, 'route', f'{scene}-set', 2, 'set', name='P', instance_id='P1')
+        self.assertEqual(armed['locks'], dict(A='P1', B='P1', C='P1', S='P1'))
+        request = self.event(scene, 'route', 'req', 3, 'request_cancel',
+                             instance_id='P1', scoped=True)
+        self.assertEqual(request['code'], 'CANCEL_PENDING')
+        return request
+
+    def _scope_sign(self, scene, key, t, role, operator, units, witness=None, request='req'):
+        return self.event(scene, 'route', key, t, 'confirm_scope_cancel', instance_id='P1',
+                          request_id=request, role=role, operator=operator,
+                          witness=witness or self._witness('w-' + key), units=list(units))
+
+    def _desk_all(self, scene, t=8, prefix='desk', units=('E', 'A', 'BS', 'C')):
+        results = []
+        for unit in units:
+            key = f'{prefix}-{unit}'
+            results.append(self._scope_sign(scene, key, t, 'DESK', f'desk-{unit}', [unit],
+                                            witness=self._witness('w-' + key)))
+        return results
+
+    def _review_all(self, scene, t, prefix='review', units=('E', 'A', 'BS', 'C')):
+        results = []
+        for unit in units:
+            key = f'{prefix}-{unit}'
+            results.append(self._scope_sign(scene, key, t, 'REVIEW', f'review-{unit}', [unit],
+                                            witness=self._witness('w-' + key)))
+        return results
+
+    def test_scoped_cancel_continuous_clear_keeps_signatures(self):
+        scene = 'scoped-continuous'
+        create(self.db, scene)
+        self._scoped_pending(scene)
+        # Before the five-second wait no signature is accepted.
+        early = self._scope_sign(scene, 'early', 7, 'DESK', 'desk-E', ['E'])
+        self.assertEqual(early['code'], 'CANCEL_WAIT')
+        self._desk_all(scene)
+        # A swaps its clear sample pair while the circuit never leaves CLEAR: at seconds 9 and
+        # 10 it reports further qualifying readings that update the pair in place.
+        for t in (9, 10):
+            self.assertTrue(self.event(scene, 'circuit', f'a-cont-{t}', t, 'sample', track='A', x=2)['ok'])
+        view = show(self.db, 'route', scene)['instances']['P1']
+        # DESK has covered every unit once; only REVIEW signatures are missing.
+        self.assertEqual(view['scope']['missing'], ['E', 'A', 'BS', 'C'])
+        self.assertTrue(all(sheet['valid'] for sheet in view['scope']['sheets']))
+        self.assertEqual({item['unit']: item['missing'] for item in view['scope']['units']},
+                         {unit: ['REVIEW'] for unit in ('E', 'A', 'BS', 'C')})
+        results = self._review_all(scene, 11)
+        self.assertEqual(results[-1]['code'], 'CANCELLED')
+        self.assertEqual(results[-1]['locks'], {})
+        ending = Scene(self.db, scene).one('terminations')
+        proof = load(ending['proof'])
+        self.assertEqual(proof['kind'], 'SCOPED_CANCEL')
+        # The original DESK sheet for A still participates in the closing even though A
+        # swapped its clear pair in place while remaining CLEAR the whole time.
+        a_unit = next(item for item in proof['units'] if item['unit'] == 'A')
+        self.assertEqual(a_unit['desk'], ['desk-A'])
+        self.assertEqual(a_unit['review'], ['review-A'])
+        self.assertEqual(len(proof['confirmations']), 8)
+        self.assertEqual(len(Scene(self.db, scene).rows('releases')), 4)
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_scoped_cancel_interrupted_clear_requires_new_desk_for_a(self):
+        scene = 'scoped-interrupted'
+        create(self.db, scene)
+        self._scoped_pending(scene)
+        self._desk_all(scene)
+        # A leaves CLEAR (x=5 is an uncertain reading and resets the window) at second 9, then
+        # rebuilds a fresh clear pair at 10 and 11. Generation never changes.
+        self.assertEqual(self.event(scene, 'circuit', 'a-break', 9, 'sample', track='A', x=5)['code'],
+                         'SAMPLE_RECORDED')
+        for t in (10, 11):
+            self.assertTrue(self.event(scene, 'circuit', f'a-back-{t}', t, 'sample',
+                                       track='A', x=2)['ok'])
+        ctx = Scene(self.db, scene)
+        view_a = circuit.status(ctx, 'A')
+        self.assertEqual((view_a['generation'], view_a['state'], view_a['clear_epoch']), (0, 'CLEAR', 1))
+        view = show(self.db, 'route', scene)['instances']['P1']
+        scope = view['scope']
+        a_sheet = next(sheet for sheet in scope['sheets'] if sheet['id'] == 'desk-A')
+        self.assertFalse(a_sheet['valid'])
+        self.assertEqual(a_sheet['invalid'], [dict(unit='A', reason='PROOF_SUPERSEDED',
+                                                   after='desk-A', event='a-break')])
+        # The query shows what the old signature covered and what invalidated it, plus who is missing.
+        missing_by_unit = {item['unit']: item['missing'] for item in scope['units']}
+        self.assertEqual(missing_by_unit['A'], ['DESK', 'REVIEW'])
+        for unit in ('E', 'BS', 'C'):
+            self.assertEqual(missing_by_unit[unit], ['REVIEW'])
+        a_state = next(item for item in scope['units'] if item['unit'] == 'A')
+        self.assertEqual(a_state['missing'], ['DESK', 'REVIEW'])
+        # REVIEW signs everything; without a fresh DESK for A the route stays locked.
+        results = self._review_all(scene, 12)
+        self.assertEqual(results[-1]['code'], 'SCOPE_CONFIRMATION_RECORDED')
+        self.assertEqual(len(Scene(self.db, scene).rows('resource_locks')), 4)
+        scope = show(self.db, 'route', scene)['instances']['P1']['scope']
+        self.assertEqual(scope['missing'], ['A'])
+        self.assertEqual(next(item for item in scope['units'] if item['unit'] == 'A')['missing'], ['DESK'])
+        # A is proven again, but the stale DESK sheet no longer matches the new token, so the
+        # fresh DESK signature is what finally closes the route.
+        closing = self._scope_sign(scene, 'desk-a-new', 13, 'DESK', 'desk-a-redo', ['A'])
+        self.assertEqual(closing['code'], 'CANCELLED')
+        self.assertEqual(closing['locks'], {})
+        ending = Scene(self.db, scene).one('terminations')
+        proof = load(ending['proof'])
+        a_unit = next(item for item in proof['units'] if item['unit'] == 'A')
+        self.assertEqual(a_unit['desk'], ['desk-a-new'])
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_scoped_joint_sheet_is_one_common_declaration(self):
+        # Chosen semantics: a multi-unit sheet is a joint declaration. Losing the proof of one
+        # unit invalidates the whole sheet, including the never-broken units declared on it.
+        scene = 'scoped-joint'
+        create(self.db, scene)
+        self._scoped_pending(scene)
+        # At second 8 DESK signs one joint sheet for E and A, and another sheet for BS and C.
+        first = self._scope_sign(scene, 'desk-ea', 8, 'DESK', 'desk-ea-op', ['E', 'A'],
+                                 witness=self._witness('w-desk-ea'))
+        second = self._scope_sign(scene, 'desk-bsc', 8, 'DESK', 'desk-bsc-op', ['BS', 'C'],
+                                  witness=self._witness('w-desk-bsc'))
+        self.assertEqual([first['code'], second['code']], ['SCOPE_CONFIRMATION_RECORDED'] * 2)
+        # Same interruption as before: A leaves CLEAR at 9, re-proves at 10-11.
+        self.event(scene, 'circuit', 'a-break', 9, 'sample', track='A', x=5)
+        for t in (10, 11):
+            self.event(scene, 'circuit', f'a-back-{t}', t, 'sample', track='A', x=2)
+        # REVIEW completes every unit. The E/A sheet is wholly invalid, including E.
+        review = self._review_all(scene, 12)
+        self.assertEqual(review[-1]['code'], 'SCOPE_CONFIRMATION_RECORDED')
+        view = show(self.db, 'route', scene)['instances']['P1']['scope']
+        ea = next(sheet for sheet in view['sheets'] if sheet['id'] == 'desk-ea')
+        bsc = next(sheet for sheet in view['sheets'] if sheet['id'] == 'desk-bsc')
+        self.assertFalse(ea['valid'])
+        self.assertEqual({item['unit'] for item in ea['invalid']}, {'A'})
+        self.assertTrue(bsc['valid'])
+        self.assertEqual(view['missing'], ['E', 'A'])
+        # DESK re-signs only A: E still lacks a DESK declaration because the joint sheet died with A.
+        only_a = self._scope_sign(scene, 'desk-a-new', 13, 'DESK', 'desk-a-new-op', ['A'])
+        self.assertEqual(only_a['code'], 'SCOPE_CONFIRMATION_RECORDED')
+        self.assertEqual(len(Scene(self.db, scene).rows('resource_locks')), 4)
+        view = show(self.db, 'route', scene)['instances']['P1']['scope']
+        self.assertEqual(view['missing'], ['E'])
+        close = self._scope_sign(scene, 'desk-e-new', 14, 'DESK', 'desk-e-new-op', ['E'])
+        self.assertEqual(close['code'], 'CANCELLED')
+        ending = Scene(self.db, scene).one('terminations')
+        proof = load(ending['proof'])
+        # The surviving BS/C sheet is still the DESK declaration relied on for those units.
+        bs = next(item for item in proof['units'] if item['unit'] == 'BS')
+        c_unit = next(item for item in proof['units'] if item['unit'] == 'C')
+        self.assertEqual(bs['desk'], ['desk-bsc'])
+        self.assertEqual(c_unit['desk'], ['desk-bsc'])
+        # The original E/A sheet is not relied on anywhere; E is covered by the fresh sheet.
+        e_unit = next(item for item in proof['units'] if item['unit'] == 'E')
+        self.assertEqual(e_unit['desk'], ['desk-e-new'])
+        self.assertNotIn('desk-ea', proof['confirmations'])
+        self.assertIn('desk-bsc', proof['confirmations'])
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_scoped_cancel_unit_fault_recovery_and_idempotent_close(self):
+        scene = 'scoped-fault'
+        create(self.db, scene)
+        self._scoped_pending(scene)
+        # DESK signs every unit separately, nothing closed yet.
+        self._desk_all(scene)
+        # B loses trust in its current generation. BS freezes with the route but stays pending.
+        fault = self.event(scene, 'circuit', 'fault-b', 9, 'fault', track='B', generation=0,
+                           witness=self._witness('w-fault-b'))
+        self.assertTrue(fault['ok'])
+        self.assertEqual(fault['routes']['P1'], 'CANCEL_PENDING')
+        # While B is not re-qualified, REVIEW can sign E, A and C but cannot sign S alone to
+        # make up BS, and cannot sign BS either.
+        for unit in ('E', 'A', 'C'):
+            ok = self._scope_sign(scene, f'review-{unit}', 10, 'REVIEW', f'review-{unit}-op', [unit])
+            self.assertEqual(ok['code'], 'SCOPE_CONFIRMATION_RECORDED')
+        alone = self._scope_sign(scene, 'review-s-alone', 10, 'REVIEW', 'review-s-op', ['S'])
+        self.assertEqual(alone['code'], 'BAD_SCOPE')
+        blocked = self._scope_sign(scene, 'review-bs-blocked', 10, 'REVIEW', 'review-bs-op', ['BS'])
+        self.assertEqual(blocked['code'], 'SCOPE_NOT_PROVEN')
+        self.assertEqual(blocked['reason'], [['B', 'UNTRUSTED']])
+        view = show(self.db, 'route', scene)['instances']['P1']['scope']
+        self.assertEqual(view['missing'], ['BS'])
+        bs_state = next(item for item in view['units'] if item['unit'] == 'BS')
+        self.assertEqual(bs_state['blockers'], [['B', 'UNTRUSTED']])
+        # Re-qualify B and build a new clear pair in the new generation.
+        self.event(scene, 'circuit', 'repair-b', 11, 'requalify', track='B', generation=1,
+                   fault_id='fault-b', witness=self._witness('w-repair-b'))
+        for t in (12, 13):
+            self.event(scene, 'circuit', f'b-back-{t}', t, 'sample', track='B', x=2)
+        # Reopen the ledger: E, A, C signatures survive; BS still needs both new signatures.
+        view = show(self.db, 'route', scene)['instances']['P1']['scope']
+        self.assertEqual(view['missing'], ['BS'])
+        self.assertTrue(all(sheet['valid'] for sheet in view['sheets'] if 'BS' not in sheet['units']))
+        stale = next(sheet for sheet in view['sheets'] if sheet['id'] == 'desk-BS')
+        self.assertFalse(stale['valid'])
+        desk_bs = self._scope_sign(scene, 'desk-bs-new', 14, 'DESK', 'desk-bs-new-op', ['BS'])
+        self.assertEqual(desk_bs['code'], 'SCOPE_CONFIRMATION_RECORDED')
+        review_bs = self._scope_sign(scene, 'review-bs-new', 15, 'REVIEW', 'review-bs-new-op', ['BS'])
+        self.assertEqual(review_bs['code'], 'CANCELLED')
+        self.assertEqual(review_bs['locks'], {})
+        # Resending the last signature with the same envelope returns the original receipt.
+        resent = self.event(scene, 'route', 'review-bs-new', 15, 'confirm_scope_cancel',
+                            version=review_bs['version'] - 1, instance_id='P1', request_id='req',
+                            role='REVIEW', operator='review-bs-new-op',
+                            witness=self._witness('w-review-bs-new'), units=['BS'])
+        self.assertEqual(resent, review_bs)
+        ctx = Scene(self.db, scene)
+        ending = ctx.one('terminations')
+        proof = load(ending['proof'])
+        bs = next(item for item in proof['units'] if item['unit'] == 'BS')
+        # The two sheets covering the recovered B/S are exactly the post-recovery pair.
+        self.assertEqual(bs, dict(unit='BS', proof=bs['proof'], desk=['desk-bs-new'], review=['review-bs-new']))
+        releases = ctx.rows('releases')
+        self.assertEqual([row['resource'] for row in releases], ['A', 'B', 'C', 'S'])
+        for row in releases:
+            self.assertEqual(load(row['proof'])['request'], 'req')
+        # Replaying to the fault version reconstructs the outstanding scope view exactly:
+        # the DESK/BS sheet is already invalid while every other sheet still stands.
+        fault_event = ctx.one('events', 'id=?', ('fault-b',))
+        historical = show(self.db, 'route', scene, fault_event['seq'])['instances']['P1']['scope']
+        self.assertTrue(next(s for s in historical['sheets'] if s['id'] == 'desk-BS')['invalid'])
+        self.assertTrue(all(s['valid'] for s in historical['sheets'] if s['id'] != 'desk-BS'))
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_scoped_request_rejects_legacy_confirmation_and_partial_release(self):
+        scene = 'scoped-legacy'
+        create(self.db, scene)
+        self._scoped_pending(scene)
+        # The legacy two-signature flow must not touch a scoped request.
+        legacy = self.event(scene, 'route', 'legacy-desk', 8, 'confirm_cancel', instance_id='P1',
+                            request_id='req', role='DESK', operator='alice',
+                            witness=self._witness('w-legacy'))
+        self.assertEqual(legacy['code'], 'SCOPE_REQUEST')
+        self._desk_all(scene)
+        # Sampling and partial signatures never give a lock back early.
+        self.event(scene, 'circuit', 'c-again', 9, 'sample', track='C', x=2)
+        partial = self._review_all(scene, 10, units=('E', 'A'))
+        self.assertEqual(partial[-1]['code'], 'SCOPE_CONFIRMATION_RECORDED')
+        self.assertEqual(len(Scene(self.db, scene).rows('resource_locks')), 4)
+        # Reusing an operator on the opposite side is rejected, even on a different unit.
+        reused = self._scope_sign(scene, 'review-c-bad', 11, 'REVIEW', 'desk-E', ['C'])
+        self.assertEqual(reused['code'], 'OPERATOR_REUSED')
+        rest = self._review_all(scene, 11, units=('BS', 'C'))
+        self.assertEqual(rest[-1]['code'], 'CANCELLED')
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_scoped_operator_is_bound_to_one_role(self):
+        scene = 'scoped-operator'
+        create(self.db, scene)
+        self._scoped_pending(scene)
+        # One DESK operator may sign several units (and joint sheets) within that role.
+        first = self._scope_sign(scene, 'desk-ea', 8, 'DESK', 'alice', ['E', 'A'])
+        more = self._scope_sign(scene, 'desk-bsc', 8, 'DESK', 'alice', ['BS', 'C'])
+        self.assertEqual([first['code'], more['code']], ['SCOPE_CONFIRMATION_RECORDED'] * 2)
+        # The same operator cannot appear on the REVIEW side of the same request.
+        crossed = self._scope_sign(scene, 'alice-review', 9, 'REVIEW', 'alice', ['E'])
+        self.assertEqual(crossed['code'], 'OPERATOR_REUSED')
+        # A different operator on REVIEW is fine and differs from the DESK operator on that unit.
+        ok = self._scope_sign(scene, 'bob-review-e', 9, 'REVIEW', 'bob', ['E'])
+        self.assertEqual(ok['code'], 'SCOPE_CONFIRMATION_RECORDED')
+
     def test_manifest_capacity_and_evidence_reuse(self):
         scene = 'capacity'
         create(self.db, scene, 'train', {'binding': 'P'})

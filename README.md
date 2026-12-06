@@ -42,7 +42,7 @@ python3 -B -m station_clearance --db "$work/station.db" circuit apply --input "$
 | `fault` | `track,generation,witness` | 当前健康代次才可办理，`FAULT_RECORDED` 并推进该电路代次。`GENERATION`、`ALREADY_FAULTED`、`EVIDENCE_USED`。 |
 | `requalify` | `track,generation,fault_id,witness` | 当前故障和代次对应时 `REQUALIFIED`，清空有效窗口。`GENERATION`、`FAULT_REFERENCE`。 |
 
-`x` 的取值为 0–9，0–2 原始空闲，3–5 不确定，6–9 原始占用。每个区段的账面轴数是全场轴位置等于该段的轴数，E 和 F 始终为 0。健康零轴时，相隔 1–2 秒的合格读数形成清样本对。故障、复检、轴进出、不确定或占用读数使窗口归零。无后台过期，已经成对的清样本可持续作为证据，后续合格的相邻样本对可更新证据。有效状态依次判定已知轴或健康代次原始占用为 `OCCUPIED`、失信为 `UNTRUSTED`、有效清样本对为 `CLEAR`，其余为 `UNKNOWN`。健康标志单独显示。
+`x` 的取值为 0–9，0–2 原始空闲，3–5 不确定，6–9 原始占用。每个区段的账面轴数是全场轴位置等于该段的轴数，E 和 F 始终为 0。健康零轴时，相隔 1–2 秒的合格读数形成清样本对。故障、复检、轴进出、不确定或占用读数使窗口归零。无后台过期，已经成对的清样本可持续作为证据，后续合格的相邻样本对可更新证据；候选读数成对后即退出候选窗口，不会再覆盖已成对的证据。有效状态依次判定已知轴或健康代次原始占用为 `OCCUPIED`、失信为 `UNTRUSTED`、有效清样本对为 `CLEAR`，其余为 `UNKNOWN`。健康标志单独显示。清样本代次 `clear_epoch` 只在现存样本对随窗口归零而丢失时推进，始终 `CLEAR` 下换对不推进，供按范围签认判断签字是否仍见证现行证明。
 
 ## 进路动作
 
@@ -59,10 +59,22 @@ P 从 E 经 A、B、C，用 S 的 N 位。Q 从 F 经 D、B、C，用 S 的 R �
 | `fixture_passage` | `instance_id` | 仅在独立进路模式，用期初带来源的固定前缀使已锁实例模拟入路，进入同一分段联办流程。`SCENE_MODE`、`ENTRY_BLOCKED`、`FIXTURE_BOUNDARY_PROOF`。 |
 | `resume` | `instance_id` | `FROZEN` 且剩余锁账完好、锁内设备已恢复时 `RESUMED`。`NOT_FROZEN`、`RESUME_BLOCKED`。 |
 | `cancel` | `instance_id` | 仅未接近、未入路的 `ARMED`，全路径和接近端空闲且道岔匹配时 `CANCELLED`。`CANCEL_STATE`、`CANCEL_BLOCKED`。 |
-| `request_cancel` | `instance_id` | 未入路的 `ARMED`、`APPROACH_LOCKED` 或 `FROZEN` 转 `CANCEL_PENDING`，保留锁。`CANCEL_STATE`。 |
-| `confirm_cancel` | `instance_id,request_id,role,operator,witness` | 五秒后在同一现行快照由 `DESK` 与 `REVIEW` 各确认一次。首签 `CONFIRMATION_RECORDED`，第二签 `CANCELLED`。`CANCEL_REQUEST`、`CANCEL_WAIT`、`CANCEL_BLOCKED`、`OPERATOR_REUSED`、`ROLE_REUSED`。 |
+| `request_cancel` | `instance_id,scoped?` | 未入路的 `ARMED`、`APPROACH_LOCKED` 或 `FROZEN` 转 `CANCEL_PENDING`，保留锁。`scoped=true` 显式启用按范围签认。`CANCEL_STATE`。 |
+| `confirm_cancel` | `instance_id,request_id,role,operator,witness` | 普通申请：五秒后在同一现行快照由 `DESK` 与 `REVIEW` 各确认一次。首签 `CONFIRMATION_RECORDED`，第二签 `CANCELLED`。`CANCEL_REQUEST`、`CANCEL_WAIT`、`CANCEL_BLOCKED`、`OPERATOR_REUSED`、`ROLE_REUSED`。 |
+| `confirm_scope_cancel` | `instance_id,request_id,role,operator,witness,units` | 仅受理按范围申请。五秒后按单位签认，`units` 为最小单位列表：接近端、单个普通区段，以及 P、Q 上合在一起的 `BS`。每个所签单位当前都须具备撤销证明（`SCOPE_NOT_PROVEN` 列示阻断单位），其他单位暂缺证不影响眼前单位签认。同一张单上的多个单位构成一项共同声明：任一单位失证则整张单失效。同一操作者不得跨角色（`OPERATOR_REUSED`），单位已有同角色有效签字返回 `SCOPE_ALREADY_SIGNED`。全部单位都由不同操作者以 `DESK` 和 `REVIEW` 签齐、且最后一签仍满足整路撤销检查时一次解锁，回执 `CANCELLED`；此前采样、设备恢复和部分签字都不会提前释放任何锁。 |
 
 未首轴入路的同接近端实例互斥。持锁电路失信时冻结持有实例的全部剩余锁，已入路列车可继续按序越界。设备取证后须显式 `resume`。每个申请保留历史确认，快照含持锁、各电路代次和配对样本、当前道岔证明以及入口前缀。快照改变后历史签字不会自动用于新快照。
+
+### 按范围签认的证明代次
+
+每个电路除故障代次 `generation` 外另记清样本代次 `clear_epoch`：只要清样本对在窗口重置中丢失（不确定或占用读数、故障、复检、轴入路），代次就加一；电路始终保持 `CLEAR`、仅以新的合格相邻样本替换样本对时代次不变。按范围签字记录所签单位当时的证明代次而非样本内容：
+
+- 单位从未离开 `CLEAR`、只换了一对样本：原签字继续有效，参与结案。
+- 单位离开 `CLEAR` 后重新取证（无论故障代次是否变化）：代次推进，覆盖该单位的全部签字失效，必须由 `DESK` 和 `REVIEW` 重新签。
+- 一张多单位签认单是共同声明：单上任一单位代次推进，整张单对其全部单位失效；其他单上未失证的签字不受影响。
+- 道岔 S 的证明代次由当前道岔证明（证明事件、代次、位置）构成，与 B 合为 `BS` 单位共同签认、共同失效。
+
+`route show` 的 `scope` 字段逐单位列出当前证明、阻断原因、两方有效签字与缺签角色，并逐张签认单给出是否有效及失效单位的失效原因（`PROOF_SUPERSEDED` 及首个致失事件、或当前阻断）。终结凭证 `terminations.proof` 逐单位引用实际采信的 `DESK`/`REVIEW` 签认单及当时证明，并列出参与结案的全部签认单。普通撤销、旧请求与旧账继续走 `confirm_cancel` 的双签快照手续，两套申请互不受理。
 
 ## 列车动作
 

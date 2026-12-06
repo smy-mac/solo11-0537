@@ -35,7 +35,7 @@ def main(argv=None):
         readonly = args.command == 'audit' or getattr(args, 'operation', None) == 'show'
         with closing(connect(args.db, readonly=readonly)) as db:
             if readonly:
-                require(db.execute('PRAGMA user_version').fetchone()[0] == 1, 'SCHEMA_VERSION')
+                require(db.execute('PRAGMA user_version').fetchone()[0] == 2, 'SCHEMA_VERSION')
                 db.execute('BEGIN')
             else:
                 initialize(db)

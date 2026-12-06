@@ -154,7 +154,7 @@ def audit(db, scene):
             return mismatch('scenes', compared_event, 'SCENE_PROJECTION')
         tables = ('events', 'evidence', 'fixture_proofs', 'fixture_boundaries', 'circuits', 'circuit_samples', 'circuit_faults',
                   'switches', 'switch_traversals', 'switch_proofs', 'route_instances', 'resource_locks', 'releases',
-                  'route_transitions', 'cancel_requests', 'confirmations', 'manifests', 'axle_positions',
+                  'route_transitions', 'cancel_requests', 'confirmations', 'scope_confirmations', 'manifests', 'axle_positions',
                   'boundary_crossings', 'tail_witnesses', 'terminations')
         for location in tables:
             left, right = original.rows(location), rebuilt.rows(location)

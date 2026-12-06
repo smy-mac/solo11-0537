@@ -32,12 +32,17 @@ def status(ctx, track):
     else:
         state, reason = 'UNKNOWN', 'CLEAR_PAIR_MISSING'
     return dict(track=track, state=state, reason=reason, axles=count, healthy=not row['fault'],
-                generation=row['generation'], fault=row['fault'], last_sample=row['last_sample'],
+                generation=row['generation'], clear_epoch=row['clear_epoch'], fault=row['fault'],
+                last_sample=row['last_sample'],
                 clear_samples=pair, s=2 if pair else int(row['candidate'] is not None))
 
 
 def invalidate(ctx, track):
-    ctx.update('circuits', 'track=?', (track,), **WINDOW)
+    row = ctx.one('circuits', 'track=?', (track,))
+    fields = WINDOW.copy()
+    if row['clear2']:
+        fields['clear_epoch'] = row['clear_epoch'] + 1
+    ctx.update('circuits', 'track=?', (track,), **fields)
 
 
 def sample(ctx, track, x):
@@ -47,15 +52,23 @@ def sample(ctx, track, x):
     require(row['last_t'] is None or ctx.t > row['last_t'], 'SAMPLE_TIME')
     count = axle_count(ctx, track)
     window = WINDOW.copy()
+    epoch = row['clear_epoch']
     if x <= 2 and not count and not row['fault']:
         if row['candidate_t'] is not None and 1 <= ctx.t - row['candidate_t'] <= 2:
+            # The candidate graduates into a standing pair and stops being a pending candidate,
+            # so the next reading starts a fresh window instead of overwriting this pair.
             window.update(clear1=row['candidate'], clear2=ctx.event)
         elif row['clear2']:
             window.update(clear1=row['clear1'], clear2=row['clear2'])
         window.update(candidate=ctx.event, candidate_t=ctx.t)
+    elif row['clear2']:
+        # A non-qualifying sample breaks the standing clear pair: the CLEAR proof is lost,
+        # even though no fault occurs and the circuit generation is unchanged.
+        epoch += 1
     reason = 'AXLE_SAMPLE_CONFLICT' if count and x <= 2 else 'SAMPLE_RECORDED'
     ctx.add('circuit_samples', id=ctx.event, track=track, t=ctx.t, x=x, generation=row['generation'], reason=reason)
-    ctx.update('circuits', 'track=?', (track,), last_sample=ctx.event, current_sample=ctx.event, last_t=ctx.t, **window)
+    ctx.update('circuits', 'track=?', (track,), last_sample=ctx.event, current_sample=ctx.event, last_t=ctx.t,
+               clear_epoch=epoch, **window)
     from .route import approach
     if track in 'EF' and status(ctx, track)['state'] == 'OCCUPIED':
         approach(ctx, track)
@@ -70,7 +83,8 @@ def fault(ctx, track, generation, witness):
     require(not row['fault'], 'ALREADY_FAULTED')
     key, _ = ctx.witness(witness)
     ctx.add('circuit_faults', id=ctx.event, track=track, generation=generation, witness=key)
-    ctx.update('circuits', 'track=?', (track,), generation=generation + 1, fault=ctx.event, current_sample=None, **WINDOW)
+    ctx.update('circuits', 'track=?', (track,), generation=generation + 1, fault=ctx.event, current_sample=None,
+               clear_epoch=row['clear_epoch'] + (1 if row['clear2'] else 0), **WINDOW)
     from .route import freeze
     freeze(ctx, track)
     return 'FAULT_RECORDED'
@@ -85,7 +99,8 @@ def requalify(ctx, track, generation, fault_id, witness):
     require(row['fault'] == fault_id, 'FAULT_REFERENCE')
     key, _ = ctx.witness(witness)
     ctx.update('circuit_faults', 'id=?', (fault_id,), repair=key)
-    ctx.update('circuits', 'track=?', (track,), fault=None, current_sample=None, **WINDOW)
+    ctx.update('circuits', 'track=?', (track,), fault=None, current_sample=None,
+               clear_epoch=row['clear_epoch'] + (1 if row['clear2'] else 0), **WINDOW)
     return 'REQUALIFIED'
 
 
