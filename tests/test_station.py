@@ -333,4 +333,147 @@ class StationTests(unittest.TestCase):
         proof = load(result['releases'][0]['proof'])
         self.assertEqual(proof['crossing_evidence'], ['fixed-1'])
         self.assertEqual(proof['fixture_source'], 'fixture-lab')
+
+    def test_switch_recall_completes_journey_keeps_q(self):
+        scene = 'recall-complete'
+        create(self.db, scene)
+        for step in definition('switch-control')['steps'][:14]:
+            self.assertTrue(self.event(scene, step['domain'], step['id'], step['t'], step['action'], **step['args'])['ok'])
+        stale = self.event(scene, 'route', 'stale', 3, 'recall', generation=1, report='e013')
+        self.assertEqual(stale['code'], 'SWITCH_REPORT')
+        accepted = self.event(scene, 'route', 'recall', 3, 'recall', generation=1, report='e014')
+        self.assertEqual(accepted['code'], 'RECALL_RECORDED')
+        self.assertEqual(len(Scene(self.db, scene).rows('switch_recalls')), 1)
+        follow = self.event(scene, 'route', 'recall-again', 3, 'recall', generation=1, report='e014')
+        self.assertEqual((follow['code'], follow['event_id']), ('RECALL_RECORDED', 'recall'))
+        self.assertEqual(len(Scene(self.db, scene).rows('switch_recalls')), 1)
+        finish = self.event(scene, 'route', 'to-10', 3, 'move_sample', generation=1, p=10)
+        self.assertTrue(finish['ok'])
+        proof = self.event(scene, 'route', 'r-proof', 3, 'prove', generation=1, p=10, report='to-10',
+                           witnesses=[dict(evidence_id='r-l', source='left', p=10),
+                                       dict(evidence_id='r-r', source='right', p=10)])
+        self.assertEqual(proof['code'], 'SWITCH_PROVEN')
+        view = show(self.db, 'route', scene)
+        self.assertEqual(view['recall']['state'], 'R_PROVEN')
+        self.assertEqual(view['recall']['scope'], 'NEW_ENTRY')
+        # the parked R proof can be taken by one new Q, not by two
+        self.assertEqual(view['candidates']['Q']['blockers'], [])
+        first = self.event(scene, 'route', 'q-set', 3, 'set', name='Q', instance_id='Q1')
+        self.assertEqual(first['locks'], dict(D='Q1', B='Q1', C='Q1', S='Q1'))
+        self.assertEqual(self.event(scene, 'route', 'q-again', 3, 'set', name='Q', instance_id='Q2')['code'], 'SET_BLOCKED')
+        # while Q holds S the recall may not move the switch
+        self.assertEqual(self.event(scene, 'route', 'early-return', 4, 'move_start', target='N')['code'],
+                         'SWITCH_LOCKED')
+        loss = self.event(scene, 'route', 'loss', 4, 'indication_loss', generation=1,
+                          witness=dict(evidence_id='loss-w', source='detector'))
+        self.assertTrue(loss['ok'])
+        before = self.event(scene, 'route', 'resume-blocked', 5, 'resume', instance_id='Q1')
+        self.assertEqual(before['code'], 'RESUME_BLOCKED')
+        restore = self.event(scene, 'route', 'restore', 5, 'restore_proof', generation=2, p=10,
+                             witnesses=[dict(evidence_id='restore-l', source='left', p=10),
+                                        dict(evidence_id='restore-r', source='right', p=10)])
+        self.assertTrue(restore['ok'])
+        resumed = self.event(scene, 'route', 'resume-real', 5, 'resume', instance_id='Q1')
+        self.assertEqual((resumed['code'], resumed['routes']['Q1']), ('RESUMED', 'ARMED'))
+        cancelled = self.event(scene, 'route', 'cancel-q', 5, 'cancel', instance_id='Q1')
+        self.assertEqual(cancelled['locks'], {})
+        late = self.event(scene, 'route', 'late-q', 6, 'set', name='Q', instance_id='Q3')
+        self.assertEqual(late['code'], 'SET_BLOCKED')
+        self.assertEqual(late['reason']['blockers'], [['S', 'SWITCH_NOT_PROVEN', 'R']])
+        self.assertTrue(self.event(scene, 'route', 'return', 6, 'move_start', target='N')['ok'])
+        self.assertTrue(self.event(scene, 'route', 'n-4', 6, 'move_sample', generation=3, p=4)['ok'])
+        self.assertEqual(self.event(scene, 'route', 'n-stale', 6, 'prove', generation=3, p=0, report='n-4',
+                                    witnesses=[dict(evidence_id='n-l', source='left', p=0),
+                                               dict(evidence_id='n-r', source='right', p=0)])['code'], 'SWITCH_REPORT')
+        self.assertTrue(self.event(scene, 'route', 'n-0', 6, 'move_sample', generation=3, p=0)['ok'])
+        self.assertTrue(self.event(scene, 'route', 'n-proof', 6, 'prove', generation=3, p=0, report='n-0',
+                                    witnesses=[dict(evidence_id='n2-l', source='left', p=0),
+                                               dict(evidence_id='n2-r', source='right', p=0)])['ok'])
+        ordered = self.event(scene, 'route', 'p-after', 6, 'set', name='P', instance_id='P1')
+        self.assertEqual(ordered['locks'], dict(A='P1', B='P1', C='P1', S='P1'))
+        recall = Scene(self.db, scene).one('switch_recalls')
+        self.assertEqual((recall['state'], recall['successor'], recall['closed_event']), ('CLOSED', 'return', 'n-proof'))
+        self.assertEqual(recall['closed_seq'], Scene(self.db, scene).one('events', 'id=?', ('n-proof',))['seq'])
+        self.assertEqual(recall['closed_t'], 6)
+        self.assertEqual(show(self.db, 'route', scene)['recall'], None)
         self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_switch_recall_reverse_in_place_retires_journey(self):
+        scene = 'recall-reverse'
+        create(self.db, scene)
+        for step in definition('switch-control')['steps'][:14]:
+            self.assertTrue(self.event(scene, step['domain'], step['id'], step['t'], step['action'], **step['args'])['ok'])
+        accepted = self.event(scene, 'route', 'recall', 3, 'recall', generation=1, report='e014',
+                              witness=dict(evidence_id='stop-w', source='stopdesk', p=4))
+        self.assertEqual(accepted['code'], 'RECALL_RECORDED')
+        view = show(self.db, 'route', scene)
+        self.assertEqual((view['recall']['mode'], view['recall']['state']), ('REVERSE_IN_PLACE', 'MOVING'))
+        self.assertEqual(view['recall']['witness'], 'stop-w')
+        # the old journey loses reporting and proving rights at once
+        self.assertEqual(self.event(scene, 'route', 'old-10', 3, 'move_sample', generation=1, p=10)['code'], 'RECALL_REVERSED')
+        self.assertEqual(self.event(scene, 'route', 'old-proof', 3, 'prove', generation=1, p=10, report='e015',
+                                    witnesses=[dict(evidence_id='old-l', source='left', p=10),
+                                               dict(evidence_id='old-r', source='right', p=10)])['code'], 'RECALL_REVERSED')
+        self.assertEqual(self.event(scene, 'route', 'q-zero', 3, 'set', name='Q', instance_id='Q1')['code'], 'SET_BLOCKED')
+        self.assertTrue(self.event(scene, 'route', 'loss', 4, 'indication_loss', generation=1,
+                                   witness=dict(evidence_id='loss-w', source='detector'))['ok'])
+        restore = self.event(scene, 'route', 'restore', 5, 'restore_proof', generation=2, p=10,
+                             witnesses=[dict(evidence_id='restore-l', source='left', p=10),
+                                        dict(evidence_id='restore-r', source='right', p=10)])
+        self.assertEqual(restore['code'], 'SWITCH_PROVEN')
+        self.assertEqual(show(self.db, 'route', scene)['recall']['state'], 'R_PROVEN')
+        self.assertEqual(self.event(scene, 'route', 'q-blocked', 5, 'set', name='Q', instance_id='Q2')['code'], 'SET_BLOCKED')
+        # even after a fresh restore the R proof can only restart the return, never a Q
+        self.assertTrue(self.event(scene, 'route', 'loss-again', 5, 'indication_loss', generation=2,
+                                   witness=dict(evidence_id='loss-2', source='detector'))['ok'])
+        self.assertTrue(self.event(scene, 'route', 'restore-again', 5, 'restore_proof', generation=3, p=10,
+                                   witnesses=[dict(evidence_id='re2-l', source='left', p=10),
+                                              dict(evidence_id='re2-r', source='right', p=10)])['ok'])
+        self.assertEqual(self.event(scene, 'route', 'q-still-blocked', 5, 'set', name='Q', instance_id='Q3')['code'],
+                         'SET_BLOCKED')
+        order = self.event(scene, 'route', 'return', 6, 'move_start', target='N')
+        self.assertEqual((order['code'], order['switch']['state']), ('MOVING', 'MOVING'))
+        self.assertTrue(self.event(scene, 'route', 'n-4', 6, 'move_sample', generation=4, p=4)['ok'])
+        self.assertTrue(self.event(scene, 'route', 'n-0', 6, 'move_sample', generation=4, p=0)['ok'])
+        self.assertTrue(self.event(scene, 'route', 'n-proof', 6, 'prove', generation=4, p=0, report='n-0',
+                                    witnesses=[dict(evidence_id='n-l', source='left', p=0),
+                                               dict(evidence_id='n-r', source='right', p=0)])['ok'])
+        ordered = self.event(scene, 'route', 'p-after', 6, 'set', name='P', instance_id='P1')
+        self.assertEqual(ordered['locks'], dict(A='P1', B='P1', C='P1', S='P1'))
+        closed = Scene(self.db, scene).one('switch_recalls')
+        self.assertEqual((closed['state'], closed['mode'], closed['successor']), ('CLOSED', 'REVERSE_IN_PLACE', 'return'))
+        self.assertTrue(audit(self.db, scene)['ok'])
+
+    def test_switch_recall_receipts_survive_reopen_and_legacy_switch_unchanged(self):
+        scene = 'recall-reopen'
+        create(self.db, scene)
+        for step in definition('switch-control')['steps'][:14]:
+            self.assertTrue(self.event(scene, step['domain'], step['id'], step['t'], step['action'], **step['args'])['ok'])
+        accepted = self.event(scene, 'route', 'recall', 3, 'recall', generation=1, report='e014')
+        receipt = Scene(self.db, scene).one('receipts', 'id=?', ('recall',))
+        self.reopen()
+        replay = apply(self.db, 'route', {'scene': scene, 'id': 'recall', 'expected_version': receipt['version'],
+                                          't': 3, 'action': 'recall', 'args': dict(generation=1, report='e014')})
+        self.assertEqual(replay, accepted)
+        self.assertEqual(Scene(self.db, scene).one('receipts', 'id=?', ('recall',)), receipt)
+        # a completed follow-on keeps its execution right: the returned N move is
+        # only startable from the R proof this recall itself recorded, and cannot be
+        # replaced by an unrelated move
+        self.assertTrue(self.event(scene, 'route', 'to-10', 3, 'move_sample', generation=1, p=10)['ok'])
+        self.assertTrue(self.event(scene, 'route', 'r-proof', 3, 'prove', generation=1, p=10, report='to-10',
+                                    witnesses=[dict(evidence_id='r-l', source='left', p=10),
+                                               dict(evidence_id='r-r', source='right', p=10)])['ok'])
+        back = self.event(scene, 'route', 'return-r', 4, 'move_start', target='N')
+        self.assertEqual((back['code'], back['switch']['generation']), ('MOVING', 2))
+        self.assertEqual(Scene(self.db, scene).one('switch_recalls', 'id=?', ('recall',))['successor'],
+                         'return-r')
+        self.assertEqual(self.event(scene, 'route', 'double-start', 4, 'move_start', target='R')['code'],
+                         'SWITCH_START_STATE')
+        # meanwhile a switch moving without a recall is still handled by the old rules
+        unique = 'legacy'
+        legacy = definition('route-ok')
+        create(self.db, unique, legacy['mode'], legacy['initial'])
+        for step in legacy['steps']:
+            result = self.event(unique, step['domain'], step['id'], step['t'], step['action'], **step['args'])
+            self.assertTrue(result['ok'])
+        self.assertTrue(audit(self.db, unique)['ok'])

@@ -66,8 +66,11 @@ def present(ctx, domain):
         instances[key] = dict(row, blockers=blockers, freeze_history=load(row['blockers']), locks=sorted(held),
                               segments=sections, request=request, confirmations=confirmations,
                               valid_confirmations=valid)
+    from .switch import active_recall
+    running = active_recall(ctx)
     return dict(switch=ctx.one('switches'), switch_traversals=ctx.rows('switch_traversals'),
                 switch_proofs=ctx.rows('switch_proofs'), fixture_boundaries=ctx.rows('fixture_boundaries'), instances=instances,
+                recall=running, recalls=ctx.rows('switch_recalls'),
                 candidates={name: route.set_blockers(ctx, name) for name in PATHS},
                 locks=ctx.rows('resource_locks'), releases=ctx.rows('releases'),
                 transitions=ctx.rows('route_transitions'), terminations=ctx.rows('terminations'))

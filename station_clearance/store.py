@@ -38,6 +38,11 @@ def initialize(db):
     if version == 0:
         sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
         db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=1; COMMIT;')
+    else:
+        # schema.sql is idempotent; re-running it lets an existing database pick up
+        # tables introduced after it was created without touching stored rows.
+        sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
+        db.executescript(sql)
 
 
 class Scene:

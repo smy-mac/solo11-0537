@@ -10,6 +10,8 @@ python3 -B -m station_clearance --help
 python3 -B -m station_clearance --db "$work/station.db" init --scene lesson
 python3 -B -m station_clearance --db "$work/station.db" demo > "$work/demo.json"
 python3 -B -m station_clearance --db "$work/station.db" fixture circuit-fault
+python3 -B -m station_clearance --db "$work/station.db" fixture switch-recall
+python3 -B -m station_clearance --db "$work/station.db" fixture recall-reverse
 python3 -B -m station_clearance --db "$work/station.db" circuit show --scene front-reuse --at 0
 python3 -B -m station_clearance --db "$work/station.db" route show --scene double-confirm
 python3 -B -m station_clearance --db "$work/station.db" train show --scene front-reuse
@@ -17,7 +19,7 @@ python3 -B -m station_clearance --db "$work/station.db" audit --scene frozen-res
 python3 -B -m unittest discover -s tests -v
 ```
 
-`init` 可以只初始化模式，也可以创建指定名称的联合场景。此时 S 在 N，六电路健康，尚无有效读数，场景版本为 0。六个独立夹具名为 `circuit-ok`、`circuit-fault`、`route-ok`、`route-lost`、`train-ok`、`train-gap`。对应 JSON 可在 `fixtures/` 查看。独立夹具的固定轴数、来源标为 `fixture` 的清空证明或固定实例 `fixture-route` 随期初记录隔离。联合演示包含 `front-reuse`、`switch-control`、`frozen-resume`、`cancel-control`、`double-confirm`，使用正式动作逐项办理。相同数据库中的重复演示返回原回执。
+`init` 可以只初始化模式，也可以创建指定名称的联合场景。此时 S 在 N，六电路健康，尚无有效读数，场景版本为 0。六个独立夹具名为 `circuit-ok`、`circuit-fault`、`route-ok`、`route-lost`、`train-ok`、`train-gap`。对应 JSON 可在 `fixtures/` 查看。独立夹具的固定轴数、来源标为 `fixture` 的清空证明或固定实例 `fixture-route` 随期初记录隔离。联合演示包含 `front-reuse`、`switch-control`、`frozen-resume`、`cancel-control`、`double-confirm`，另有两个收回演练 `switch-recall` 与 `recall-reverse`，使用正式动作逐项办理。相同数据库中的重复演示返回原回执。
 
 ## JSON 事件
 
@@ -55,6 +57,7 @@ P 从 E 经 A、B、C，用 S 的 N 位。Q 从 F 经 D、B、C，用 S 的 R �
 | `prove` | `generation,p,report,witnesses` | 引用当次端点报告和两个独立来源，`SWITCH_PROVEN`。`SWITCH_REPORT`、`SWITCH_ENDPOINT`、`WITNESS_SOURCE`。 |
 | `indication_loss` | `generation,witness` | 转换中或已证明时进入 `LOST`，推进代次，冻结 S 当前持有实例。`GENERATION`、`ALREADY_LOST`。 |
 | `restore_proof` | `generation,p,witnesses` | 当前失表代次的同端双证明恢复 `SWITCH_PROVEN`。`SWITCH_NOT_LOST`、`SWITCH_LOCK_DIRECTION`、`SWITCH_WITNESS_DIRECTION`。 |
+| `recall` | `generation,report,witness?` | 值班员收回正在执行的 R 向转换。`generation` 与 `report` 必须是当前运行那一程及其最近报告，被后续报告替代的读数以 `SWITCH_REPORT` 拒绝，原转换继续。受理后账上只保留这一笔未办完的回扳，`RECALL_RECORDED`。 |
 | `set` | `name,instance_id` | 清空、资源、接近端互斥及道岔逐项通过后取得整套锁。`ARMED` 或 `APPROACH_LOCKED`。`SET_BLOCKED` 列示全部阻断，`INSTANCE_USED` 表示实例 ID 已消费。 |
 | `fixture_passage` | `instance_id` | 仅在独立进路模式，用期初带来源的固定前缀使已锁实例模拟入路，进入同一分段联办流程。`SCENE_MODE`、`ENTRY_BLOCKED`、`FIXTURE_BOUNDARY_PROOF`。 |
 | `resume` | `instance_id` | `FROZEN` 且剩余锁账完好、锁内设备已恢复时 `RESUMED`。`NOT_FROZEN`、`RESUME_BLOCKED`。 |
@@ -63,6 +66,17 @@ P 从 E 经 A、B、C，用 S 的 N 位。Q 从 F 经 D、B、C，用 S 的 R �
 | `confirm_cancel` | `instance_id,request_id,role,operator,witness` | 五秒后在同一现行快照由 `DESK` 与 `REVIEW` 各确认一次。首签 `CONFIRMATION_RECORDED`，第二签 `CANCELLED`。`CANCEL_REQUEST`、`CANCEL_WAIT`、`CANCEL_BLOCKED`、`OPERATOR_REUSED`、`ROLE_REUSED`。 |
 
 未首轴入路的同接近端实例互斥。持锁电路失信时冻结持有实例的全部剩余锁，已入路列车可继续按序越界。设备取证后须显式 `resume`。每个申请保留历史确认，快照含持锁、各电路代次和配对样本、当前道岔证明以及入口前缀。快照改变后历史签字不会自动用于新快照。
+
+### 收回与回扳
+
+`recall` 把值班命令撤回后的一笔回扳记在 S 上。受理时读到的当前代次与最近位置报告就是此后核对方向的依据：`move_sample`、`prove` 都要回到这一程、这一代和这份报告，回到第 0 格也必须先按本程完成报送、再取得双来源到位证明，回扳才算结单（`closed_event`/`closed_seq`/`closed_t`），P 才能在其他设立条件齐全时取得 S。查询入口的 `recall` 返回这笔未办完回扳的受理者、方式、保证方向、接续事件与报告，结单后仍可在 `recalls` 查到原回执。关库重开后原请求按换键重发规则取回原回执，另起转换或重开一笔回扳都不改变既有的执行权。
+
+演练台允许两种实质不同的处置，由发起 `recall` 时是否附带现场停车见证区分：
+
+- **走完整程**（`recall` 不带 `witness`）：沿原方向完成整程，`prove` 取得正式 R 位证明后，这份证明被标为可供一次新进路使用的 `NEW_ENTRY`，留一次 Q 机会；Q 实际取得 S 即消耗该机会，此后同一证明只属于回扳接续，新的 Q 不能再拿 S。R 位证明有效期间 S 对 Q 报失表会冻结 Q，回扳不得移动道岔；恢复证明后可 `resume` 并 `cancel` 尚未接近、未进车的 Q，再发起的 Q 即使证明与区段仍合格也不能获 S。
+- **原地反扳**（`recall` 附带 `witness`，且绑定当前第 4 格报告）：旧程立即失去报送与取证资格（`RECALL_REVERSED`），不依赖中途停车见证。反扳开始后先 `indication_loss` 报失表，再用当代双见证 `restore_proof` 恢复到 R（可用以重新启动回 N），但不能设立 Q。
+
+两种处置都沿回扳自己的代次完成 N 位双证明后结单；旧回执、锁归属历史和结单时刻全部可查。
 
 ## 列车动作
 

@@ -27,7 +27,14 @@ def transition(ctx, route, new, **fields):
     ctx.update('route_instances', 'id=?', (route['id'],), state=new, **fields)
 
 
-def switch_matches(ctx, direction):
+def switch_matches(ctx, direction, entry=True):
+    """Whether S offers the requested direction.
+
+    A brand-new route (``entry``) needs a fresh-entry qualification, so during a
+    recall the R proof only qualifies while the recall has not yet spent its Q
+    opportunity.  A route that already holds S resumes or cancels its own ledger,
+    which is the continuation the recall keeps alive, and may use any current proof.
+    """
     if direction is None:
         return True
     row = ctx.one('switches')
@@ -36,7 +43,14 @@ def switch_matches(ctx, direction):
     if row['proof'] == 'initial-N' and row['generation'] == 0:
         return direction == 'N'
     proof = ctx.one('switch_proofs', 'id=?', (row['proof'],))
-    return bool(proof and proof['generation'] == row['generation'] and proof['p'] == row['p'])
+    if not (proof and proof['generation'] == row['generation'] and proof['p'] == row['p']):
+        return False
+    if entry:
+        from .switch import active_recall
+        running = active_recall(ctx)
+        if running is not None and running['state'] == 'R_PROVEN':
+            return running['r_proof'] == row['proof'] and running['scope'] != 'CONTINUATION'
+    return True
 
 
 def set_blockers(ctx, name):
@@ -79,7 +93,10 @@ def set_route(ctx, name, instance_id):
     require(not ctx.one('route_instances', 'id=?', (instance_id,)), 'INSTANCE_USED')
     decision = set_blockers(ctx, name)
     require(not decision['blockers'], 'SET_BLOCKED', decision)
-    return acquire(ctx, name, instance_id)
+    state = acquire(ctx, name, instance_id)
+    from .switch import consume_entry
+    consume_entry(ctx, name)
+    return state
 
 
 def approach(ctx, track):
@@ -107,7 +124,7 @@ def freeze(ctx, resource):
 def resume_blockers(ctx, route):
     held = locks(ctx, route['id'])
     result = [r for r in sorted(held - {'S'}) if not status(ctx, r)['healthy']]
-    if 'S' in held and not switch_matches(ctx, PATHS[route['name']][2]):
+    if 'S' in held and not switch_matches(ctx, PATHS[route['name']][2], entry=False):
         result.append('S')
     if not intact(ctx, route):
         result.append('LOCK_LEDGER')
@@ -128,7 +145,7 @@ def cancellation_snapshot(ctx, route):
     end, path, direction = PATHS[route['name']]
     views = [status(ctx, track) for track in (end, *path)]
     blockers = [[view['track'], view['state']] for view in views if view['state'] != 'CLEAR']
-    if not switch_matches(ctx, direction):
+    if not switch_matches(ctx, direction, entry=False):
         blockers.append(['S', 'SWITCH_NOT_PROVEN'])
     if not intact(ctx, route):
         blockers.append(['LOCK_LEDGER'])

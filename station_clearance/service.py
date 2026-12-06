@@ -153,7 +153,8 @@ def audit(db, scene):
         if dict(rebuilt.meta) != dict(original.meta):
             return mismatch('scenes', compared_event, 'SCENE_PROJECTION')
         tables = ('events', 'evidence', 'fixture_proofs', 'fixture_boundaries', 'circuits', 'circuit_samples', 'circuit_faults',
-                  'switches', 'switch_traversals', 'switch_proofs', 'route_instances', 'resource_locks', 'releases',
+                  'switches', 'switch_traversals', 'switch_proofs', 'switch_recalls', 'route_instances',
+                  'resource_locks', 'releases',
                   'route_transitions', 'cancel_requests', 'confirmations', 'manifests', 'axle_positions',
                   'boundary_crossings', 'tail_witnesses', 'terminations')
         for location in tables:
