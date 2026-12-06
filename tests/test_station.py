@@ -51,6 +51,172 @@ class StationTests(unittest.TestCase):
                 self.assertEqual(result['code'], step['want'])
             version = result['version']
 
+    def route_ok_with_resends(self, scene='route-ok'):
+        run(self.db, scene)
+        alias = apply(self.db, 'route', dict(scene=scene, id='q-resend', expected_version=0, t=2,
+                                             action='set', args=dict(name='Q', instance_id='Q1')))
+        self.assertTrue(alias['ok'], alias)
+        self.assertEqual(alias['event_id'], 'q-set')
+        self.assertEqual(alias['version'], 5)
+        stale = apply(self.db, 'route', dict(scene=scene, id='q-stale', expected_version=4, t=3,
+                                            action='set', args=dict(name='Q', instance_id='Q1')))
+        self.assertFalse(stale['ok'], stale)
+        self.assertEqual((stale['code'], stale['version']), ('VERSION_CONFLICT', 5))
+        return Scene(self.db, scene)
+
+    def test_audit_resend_and_rejection_receipts(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        # Each accepted business action runs once during the audit, even
+        # though the alias receipt replays the same accepted fact.
+        original = route.ACTIONS['set']
+        calls = []
+        def counted(ctx, name, instance_id):
+            calls.append(ctx.event)
+            return original(ctx, name, instance_id)
+        route.ACTIONS['set'] = counted
+        try:
+            result = audit(self.db, scene)
+        finally:
+            route.ACTIONS['set'] = original
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(calls, ['q-set'])
+        signs = {item['id']: item for item in result['receipts']}
+        self.assertEqual(signs['q-set']['kind'], 'canonical')
+        self.assertEqual(signs['q-resend']['kind'], 'alias')
+        self.assertEqual(signs['q-resend']['version'], 5)
+        self.assertEqual(signs['q-resend']['basis'], 'event_replay')
+        self.assertEqual(signs['q-stale']['kind'], 'rejection')
+        self.assertEqual(signs['q-stale']['version'], 5)
+        self.assertTrue(all(item['signable'] for item in result['receipts']))
+        self.assertEqual(result['receipt_signoff'],
+                         {'e001': True, 'e002': True, 'e003': True, 'e004': True,
+                          'q-set': True, 'q-resend': True, 'q-stale': True})
+        self.assertEqual(result['pending'], [])
+
+    def test_audit_corrupt_alias_locates_alias_not_origin(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        receipt = Scene(self.db, scene).one('receipts', 'id=?', ('q-resend',))
+        stored = json.loads(receipt['result'])
+        stored['locks'] = {}
+        self.db.execute('UPDATE receipts SET result=? WHERE scene=? AND id=?',
+                        (json.dumps(stored, sort_keys=True, separators=(',', ':')), scene, 'q-resend'))
+        self.db.commit()
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual((result['location'], result['event_id'], result['reason']),
+                         ('receipts', 'q-resend', 'RECEIPT_RESULT'))
+
+    def test_audit_missing_execution_event(self):
+        scene = 'route-ok'
+        ctx = self.route_ok_with_resends(scene)
+        lost = apply(self.db, 'route', dict(scene=scene, id='loss', expected_version=5, t=4,
+                                            action='indication_loss',
+                                            args=dict(generation=1,
+                                                      witness=dict(evidence_id='wl', source='desk'))))
+        self.assertTrue(lost['ok'])
+        self.assertEqual(lost['routes']['Q1'], 'FROZEN')
+        self.assertEqual(lost['locks'], dict(B='Q1', C='Q1', D='Q1', S='Q1'))
+        self.assertTrue(audit(self.db, scene)['ok'])
+        self.db.execute('PRAGMA foreign_keys=OFF')
+        self.db.execute('DELETE FROM events WHERE scene=? AND id=?', (scene, 'loss'))
+        self.db.commit()
+        self.db.execute('PRAGMA foreign_keys=ON')
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['location'], 'events')
+        self.assertEqual(result['event_id'], 'loss')
+        self.assertEqual(result['reason'], 'MISSING_EXECUTION')
+        self.assertEqual(result['missing_event'], 'loss')
+
+    def test_audit_missing_lock_projection(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        apply(self.db, 'route', dict(scene=scene, id='loss', expected_version=5, t=4,
+                                     action='indication_loss',
+                                     args=dict(generation=1,
+                                               witness=dict(evidence_id='wl', source='desk'))))
+        self.assertTrue(audit(self.db, scene)['ok'])
+        self.db.execute("DELETE FROM resource_locks WHERE scene=? AND resource='S'", (scene,))
+        self.db.commit()
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['location'], 'resource_locks')
+        self.assertEqual(result['resource'], 'S')
+        self.assertIsNone(result['stored_instance'])
+        self.assertEqual(result['replayed_instance'], 'Q1')
+        self.assertEqual(result['locks']['S'], 'Q1')
+        self.assertFalse(result['ownership_verified'])
+
+    def test_audit_missing_original_receipt_signoff(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        self.db.execute('DELETE FROM receipts WHERE scene=? AND id=?', (scene, 'q-set'))
+        self.db.commit()
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual((result['location'], result['event_id'], result['reason']),
+                         ('receipts', 'q-set', 'MISSING_RECEIPT'))
+        self.assertEqual(result['missing_receipt'], 'q-set')
+        signs = {item['id']: item for item in result['receipts']}
+        self.assertFalse(signs['q-set']['signable'])
+        self.assertTrue(signs['q-resend']['signable'])
+        self.assertTrue(signs['q-stale']['signable'])
+        self.assertEqual(result['locks'], dict(B='Q1', C='Q1', D='Q1', S='Q1'))
+        self.assertEqual(result['projection_locks'], dict(B='Q1', C='Q1', D='Q1', S='Q1'))
+
+    def test_audit_missing_original_receipt_sequence_gap(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        # The alias is gone as well, so only the stale submission remains.
+        # Option A still signs it: the independently replayed event stream
+        # supplies the state at version 5, and the retained canonical
+        # receipts e001-e004 precede it.
+        self.db.execute('PRAGMA foreign_keys=OFF')
+        self.db.execute('DELETE FROM receipts WHERE scene=? AND id IN (?,?)', (scene, 'q-set', 'q-resend'))
+        self.db.commit()
+        self.db.execute('PRAGMA foreign_keys=ON')
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['location'], 'receipts')
+        self.assertEqual(result['event_id'], 'q-set')
+        self.assertEqual(result['reason'], 'MISSING_RECEIPT')
+        self.assertNotIn('q-resend', result['receipt_signoff'])
+        self.assertTrue(result['receipt_signoff']['q-stale'])
+        self.assertEqual(result['pending'], ['q-set'])
+
+    def test_audit_alias_version_must_match_submission_state(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        self.db.execute("UPDATE receipts SET version=7 WHERE scene=? AND id='q-resend'", (scene,))
+        self.db.commit()
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual((result['event_id'], result['reason']),
+                         ('q-resend', 'RECEIPT_VERSION'))
+
+    def test_audit_rejection_result_and_version_checked(self):
+        scene = 'route-ok'
+        self.route_ok_with_resends(scene)
+        receipt = Scene(self.db, scene).one('receipts', 'id=?', ('q-stale',))
+        stored = json.loads(receipt['result'])
+        stored['reason'] = 4
+        self.db.execute('UPDATE receipts SET result=? WHERE scene=? AND id=?',
+                        (json.dumps(stored, sort_keys=True, separators=(',', ':')), scene, 'q-stale'))
+        self.db.commit()
+        result = audit(self.db, scene)
+        self.assertFalse(result['ok'])
+        self.assertEqual((result['event_id'], result['reason']),
+                         ('q-stale', 'RECEIPT_RESULT'))
+        self.db.execute('UPDATE receipts SET version=8 WHERE scene=? AND id=?', (scene, 'q-stale'))
+        self.db.commit()
+        result = audit(self.db, scene)
+        self.assertEqual((result['event_id'], result['reason']),
+                         ('q-stale', 'RECEIPT_VERSION'))
+
+
+
     def test_local_imports(self):
         for module in (circuit, route, train):
             print(module.__file__, flush=True)

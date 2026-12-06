@@ -32,7 +32,9 @@ python3 -B -m station_clearance --db "$work/station.db" circuit apply --input "$
 
 场景、请求、轴、实例、操作者、证据和来源等标识用 1–64 个 ASCII 字母、数字、下划线或短横线。`t` 为场景秒 `0..1000000`，全场单调，同秒按提交顺序，同一电路的采样秒严格递增。各数值字段使用 JSON 整数。见证 `witness` 形如 `{"evidence_id":"w1","source":"desk"}`。合证的 `witnesses` 包含两个见证，每个额外带整数 `p`。所有新见证 ID 在场景内唯一，引用使用 `fault_id`、`report`、`request_id`、`crossing_id` 等独立字段。事件 ID 与首次请求键一致，换键重发相同域、秒、动作和业务载荷会回送原结果。同键异文为 `REQUEST_CONFLICT`，新事实带旧版本为 `VERSION_CONFLICT`。每场上限 10000 个成功事件，达到时拒绝新事实 `EVENT_LIMIT`。
 
-成功回执含 `event_id`、`seq`、`version`、`code`、当前锁、状态、轴位置计数、边界前缀、新释放和证据。拒绝回执保留原因和当时版本。`show` 可附 `--at VERSION`，从期初重放至该版本，并显示当前原因与相关原始证据。`audit` 在内存 SQLite 逐条重算事件及回执，比较当前投影、释放和终结记录，返回第一个差异。查询、成功提交退出 0，格式或业务拒绝退出 2，SQLite 错误退出 4，审计差异退出 5。
+成功回执含 `event_id`、`seq`、`version`、`code`、当前锁、状态、轴位置计数、边界前缀、新释放和证据。拒绝回执保留原因和当时版本。`show` 可附 `--at VERSION`，从期初重放至该版本，并显示当前原因与相关原始证据。
+
+`audit` 只读，并从同一个已提交截点取得流水与投影。它按事件序号把已受理实事各执行一次，再按留存回执的序位与记录版本核对每张单：原回执对应完整结果，换号重送按原事件独立重算的结果比对，业务拒绝在记录版本的临时副本上重跑，因此同一受理事项不会被执行第二次。成功时返回 `receipts`（每张单的 `id`、`kind`、`version`、`signable`、`basis`）、`pending`、`receipt_signoff`、`locks`、`projection_locks` 与 `ownership_verified`，差异时另返回第一个断点的 `location`、`event_id`、`reason`。`reason` 取 `EVENT_REPLAY`、`MISSING_EVENT`、`MISSING_EXECUTION`、`MISSING_RECEIPT`、`RECEIPT_RESULT`、`RECEIPT_ORIGIN`、`RECEIPT_VERSION` 或表名投影差异；缺原回执时 `missing_receipt`/`first_original` 给出应先追索的单号，`receipts` 中标注每张后续单能否签认。查询、成功提交退出 0，格式或业务拒绝退出 2，SQLite 错误退出 4，审计差异退出 5。
 
 ## 电路动作
 
