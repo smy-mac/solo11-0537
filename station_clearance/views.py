@@ -70,7 +70,11 @@ def present(ctx, domain):
                 switch_proofs=ctx.rows('switch_proofs'), fixture_boundaries=ctx.rows('fixture_boundaries'), instances=instances,
                 candidates={name: route.set_blockers(ctx, name) for name in PATHS},
                 locks=ctx.rows('resource_locks'), releases=ctx.rows('releases'),
-                transitions=ctx.rows('route_transitions'), terminations=ctx.rows('terminations'))
+                transitions=ctx.rows('route_transitions'), terminations=ctx.rows('terminations'),
+                arbitrations=[dict(row, detail=load(row['detail']),
+                                   p_witness=load(row['p_witness']), k_witness=load(row['k_witness']))
+                              for row in ctx.rows('arbitrations')],
+                arbitration_steps=ctx.rows('arbitration_steps', order='rowid'))
 
 
 def summary(ctx):

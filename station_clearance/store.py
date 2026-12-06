@@ -34,10 +34,10 @@ def connect(path, readonly=False):
 
 def initialize(db):
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    require(version in (0, 1), 'SCHEMA_VERSION', version)
-    if version == 0:
+    require(version in (0, 1, 2), 'SCHEMA_VERSION', version)
+    if version < 2:
         sql = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
-        db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=1; COMMIT;')
+        db.executescript(f'BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version=2; COMMIT;')
 
 
 class Scene:

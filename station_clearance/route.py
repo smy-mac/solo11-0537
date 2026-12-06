@@ -76,6 +76,8 @@ def acquire(ctx, name, key):
 def set_route(ctx, name, instance_id):
     choice(name, PATHS)
     ident(instance_id)
+    from .route_arbitration import guard_route_apply
+    guard_route_apply(ctx, instance_id)
     require(not ctx.one('route_instances', 'id=?', (instance_id,)), 'INSTANCE_USED')
     decision = set_blockers(ctx, name)
     require(not decision['blockers'], 'SET_BLOCKED', decision)
@@ -143,6 +145,8 @@ def cancellation_snapshot(ctx, route):
 
 
 def cancel(ctx, instance_id):
+    from .route_arbitration import guard_route_apply
+    guard_route_apply(ctx, instance_id)
     route = instance(ctx, instance_id)
     require(route['state'] == 'ARMED' and not route['approached'] and not route['train'], 'CANCEL_STATE')
     snapshot, blockers = cancellation_snapshot(ctx, route)
@@ -153,6 +157,8 @@ def cancel(ctx, instance_id):
 
 
 def request_cancel(ctx, instance_id):
+    from .route_arbitration import guard_route_apply
+    guard_route_apply(ctx, instance_id)
     route = instance(ctx, instance_id)
     require(route['state'] in ('ARMED', 'APPROACH_LOCKED', 'FROZEN') and not route['train']
             and route['prior'] != 'IN_USE', 'CANCEL_STATE')
@@ -201,3 +207,5 @@ def fixture_passage(ctx, instance_id):
 
 ACTIONS = dict(SWITCH_ACTIONS, set=set_route, fixture_passage=fixture_passage)
 ACTIONS.update({f.__name__: f for f in (resume, cancel, request_cancel, confirm_cancel)})
+from .route_arbitration import ACTIONS as ARBITRATION_ACTIONS
+ACTIONS.update(ARBITRATION_ACTIONS)

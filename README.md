@@ -61,6 +61,10 @@ P 从 E 经 A、B、C，用 S 的 N 位。Q 从 F 经 D、B、C，用 S 的 R �
 | `cancel` | `instance_id` | 仅未接近、未入路的 `ARMED`，全路径和接近端空闲且道岔匹配时 `CANCELLED`。`CANCEL_STATE`、`CANCEL_BLOCKED`。 |
 | `request_cancel` | `instance_id` | 未入路的 `ARMED`、`APPROACH_LOCKED` 或 `FROZEN` 转 `CANCEL_PENDING`，保留锁。`CANCEL_STATE`。 |
 | `confirm_cancel` | `instance_id,request_id,role,operator,witness` | 五秒后在同一现行快照由 `DESK` 与 `REVIEW` 各确认一次。首签 `CONFIRMATION_RECORDED`，第二签 `CANCELLED`。`CANCEL_REQUEST`、`CANCEL_WAIT`、`CANCEL_BLOCKED`、`OPERATOR_REUSED`、`ROLE_REUSED`。 |
+| `open_arbitration` | `p_instance,p_train,p_axle,p_witness,k_instance,k_train,k_axle,k_witness` | 为尚未进车的 `P` 实例登记争用单：一边按原 `P` 进车，另一边撤 `P` 改走新 `K` 实例。仅开单，`P` 持原锁、两车轴留 `BEFORE`、见证未消费，回执 `ARBITRATION_OPENED`。`ARBITRATION_STATE`、`ARBITRATION_ROUTE`、`ARBITRATION_PENDING`、`INSTANCE_USED`。 |
+| `close_arbitration` | `ticket_id` | 按当时现场对两项请求分别试办（不落账），再整笔兑现一边或两边都不兑现，回执 `ARBITRATION_CLOSED`。默认策略 `EXISTING_ROUTE_FIRST`：两边都可行时优先先前办好的 `P`；`P` 不可行而换线三步（撤销、设立、首轴过界）整笔可行时兑现 `K`，否则 `NONE`。试办与实办均记入 `arbitration_steps`。`ARBITRATION_NOT_FOUND`、`ARBITRATION_CLOSED`。 |
+
+争用单待办期间，同一 `P` 实例的普通首轴 `cross`、`cancel`、`request_cancel` 以及单上指定 `K` 实例的普通 `set` 一律以 `ARBITRATION_PENDING` 挡回；电路采样、故障与复检照常受理。结单时撤销复用 `cancel` 的原有条件，设立与过界复用 `set`、`cross` 的原有核对，三步在同一事务内生效：换线任一步不通过则整笔回滚，`P` 不撤、`K` 不留锁、见证不消费。结单后重送原结单事件只回送原回执。`route show` 含 `arbitrations` 与 `arbitration_steps`，审计按实账还原，试办过但未兑现的一边不计实绩。
 
 未首轴入路的同接近端实例互斥。持锁电路失信时冻结持有实例的全部剩余锁，已入路列车可继续按序越界。设备取证后须显式 `resume`。每个申请保留历史确认，快照含持锁、各电路代次和配对样本、当前道岔证明以及入口前缀。快照改变后历史签字不会自动用于新快照。
 

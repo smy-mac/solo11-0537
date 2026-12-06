@@ -57,6 +57,8 @@ def apply(db, domain, data, hook=None):
                     release_ready(ctx)
                 result = dict(ok=True, scene=scene, event_id=key, seq=ctx.seq, version=ctx.seq,
                               code=code, reason=None, **summary(ctx), evidence=ctx.rows('evidence', 'seq=?', (ctx.seq,)))
+                if getattr(ctx, 'arbitration', None):
+                    result['arbitration'] = ctx.arbitration
                 ctx.add('events', seq=ctx.seq, id=key, domain=domain, fact=fact, result=dump(result))
                 db.execute('UPDATE scenes SET version=?,last_t=? WHERE id=?', (ctx.seq, ctx.t, scene))
                 db.execute('RELEASE domain_change')
@@ -155,7 +157,7 @@ def audit(db, scene):
         tables = ('events', 'evidence', 'fixture_proofs', 'fixture_boundaries', 'circuits', 'circuit_samples', 'circuit_faults',
                   'switches', 'switch_traversals', 'switch_proofs', 'route_instances', 'resource_locks', 'releases',
                   'route_transitions', 'cancel_requests', 'confirmations', 'manifests', 'axle_positions',
-                  'boundary_crossings', 'tail_witnesses', 'terminations')
+                  'boundary_crossings', 'tail_witnesses', 'terminations', 'arbitrations', 'arbitration_steps')
         for location in tables:
             left, right = original.rows(location), rebuilt.rows(location)
             if left != right:

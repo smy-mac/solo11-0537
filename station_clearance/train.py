@@ -68,6 +68,8 @@ def conservation(ctx, route, train):
 def cross(ctx, train_id, instance_id, edge, axle, witness):
     train = manifest(ctx, train_id)
     route = instance(ctx, instance_id)
+    from .route_arbitration import guard_train_entry
+    guard_train_entry(ctx, instance_id)
     ident(axle)
     ident(edge)
     pairs = {edge_id(*pair): pair for pair in edges(route['name'])}
